@@ -355,7 +355,8 @@ function minesStart(st, priv, d, ev) {
 }
 function minesCash(st, priv, ev) {
   const g = priv.mines;
-  if (!g || g.found === 0) fail('Rien à encaisser.');
+  if (!g) fail('Aucune partie en cours.');
+  if (g.found === 0) fail('Rien à encaisser.');
   const m = minesMult(g.bombs, g.found);
   priv.mines = null;
   const got = settle(st, ev, 'Mines', g.bet, r2(g.bet * m), m);
@@ -407,15 +408,16 @@ function hiloGuess(st, priv, d, ev) {
   if (!ok) {
     priv.hilo = null; hiloRecord(st, g);
     settle(st, ev, 'Hilo', g.bet, 0, 0);
-    return { ok: false, card: next, bet: g.bet };
+    return { win: false, card: next, bet: g.bet };
   }
   g.mult *= hiloStep(p); g.streak++;
   if (counts(g.bet)) bump(st, 'hilo', 1);
-  return { ok: true, card: next, mult: g.mult, streak: g.streak };
+  return { win: true, card: next, mult: g.mult, streak: g.streak };
 }
 function hiloCash(st, priv, d, ev) {
   const g = priv.hilo;
-  if (!g || g.streak === 0) fail('Rien à encaisser.');
+  if (!g) fail('Aucune partie en cours.');
+  if (g.streak === 0) fail('Rien à encaisser.');
   priv.hilo = null; hiloRecord(st, g);
   const m = floor2(g.mult);
   const got = settle(st, ev, 'Hilo', g.bet, r2(g.bet * m), m);
@@ -482,7 +484,7 @@ function bjStand(st, priv, d, ev) {
   return bjFinish(st, priv, ev);
 }
 function bjDouble(st, priv, d, ev) {
-  const g = priv.bj; if (!g || g.player.length !== 2) fail('Vous ne pouvez plus doubler.');
+  const g = priv.bj; if (!g) fail('Aucune main en cours.'); if (g.player.length !== 2) fail('Vous ne pouvez plus doubler.');
   debit(st, g.bet);
   g.bet = r2(g.bet * 2);
   g.player.push(bjDraw(priv));
@@ -822,7 +824,8 @@ const ACTIONS = {
   shop_title: shopBuyTitle, shop_theme: shopBuyTheme,
   tir_start: tirStart, tir_end: tirEnd,
   coffre_start: coffreStart, coffre_guess: coffreGuess, coffre_giveup: coffreGiveUp,
-  taquin_start: taquinStart, taquin_move: taquinMove, taquin_giveup: taquinGiveUp
+  taquin_start: taquinStart, taquin_move: taquinMove, taquin_giveup: taquinGiveUp,
+  sync: () => ({}) // renvoie simplement la progression à jour
 };
 
 module.exports = {
