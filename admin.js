@@ -73,9 +73,10 @@ module.exports = function setupAdmin(ctx) {
 
   /* ----- Résumés de comptes ----- */
   function summary(a) {
+    if (a.invisible && !isAdmin(a)) a.invisible = false;
     const st = a.state || {};
     return {
-      key: a._id, username: a.username, guest: !!a.guest, admin: isAdmin(a),
+      key: a._id, username: a.username, guest: !!a.guest, admin: isAdmin(a), invisible: !!a.invisible,
       balance: r2(st.balance || 0), level: Eco.levelOf(Number(st.xp) || 0), games: st.gamesPlayed || 0,
       created: a.created || 0, lastSeen: st.lastSeen || a.savedAt || 0, online: online(a._id),
       ban: banInfo(a), mute: muteInfo(a)
@@ -120,9 +121,14 @@ module.exports = function setupAdmin(ctx) {
       const list = [...accounts.values()].filter(a => !q || a._id.includes(q)).slice(0, 40);
       return { list: list.map(summary).sort((x, y) => Number(y.online) - Number(x.online) || y.lastSeen - x.lastSeen) };
     },
-    async online() {
-      const keys = [...new Set(Object.values(users).map(u => u.key).filter(Boolean))];
-      return { list: keys.map(k => accounts.get(k)).filter(Boolean).map(summary) };
+    async online() { return { list: ctx.livePlayers() }; },
+    async server() { return { info: await ctx.serverInfo() }; },
+    async invisible(me, d) {
+      me.invisible = d.on === true;
+      persist(me);
+      ctx.sendOnline(); ctx.refreshBets();
+      io.to('u:' + me._id).emit('admin_invisible', { on: me.invisible });
+      return { invisible: me.invisible, log: [me.invisible ? 'activé' : 'désactivé'] };
     },
     async top(me, d) {
       const by = ['balance', 'level', 'games'].includes(d.by) ? d.by : 'balance';
@@ -274,8 +280,8 @@ module.exports = function setupAdmin(ctx) {
     },
     async logs() { await loadLog(); return { log: log.slice(0, 200), skipLog: true }; }
   };
-  const OP_NAMES = { balance: 'Solde modifié', reset: 'Remise à zéro', give: 'Objet', ban: 'Bannissement', unban: 'Débannissement', mute: 'Rendu muet', unmute: 'Parole rendue', kick: 'Expulsion', password: 'Mot de passe changé', delete: 'Compte supprimé', announce: 'Annonce', gift: 'Cadeau à tous', clearchat: 'Tchat vidé', endseason: 'Fin de saison forcée' };
-  const READ_ONLY = ['search', 'online', 'top', 'banned', 'get', 'logs'];
+  const OP_NAMES = { invisible: 'Mode invisible', balance: 'Solde modifié', reset: 'Remise à zéro', give: 'Objet', ban: 'Bannissement', unban: 'Débannissement', mute: 'Rendu muet', unmute: 'Parole rendue', kick: 'Expulsion', password: 'Mot de passe changé', delete: 'Compte supprimé', announce: 'Annonce', gift: 'Cadeau à tous', clearchat: 'Tchat vidé', endseason: 'Fin de saison forcée' };
+  const READ_ONLY = ['search', 'online', 'top', 'banned', 'get', 'logs', 'server'];
 
   /* ----- Branchement sur une connexion ----- */
   function attach(socket, acct) {
