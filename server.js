@@ -807,7 +807,8 @@ io.on('connection', socket => {
   /* Compte actif de cette connexion (null si non connecté ou remplacé par un autre appareil) */
   const acct = () => { const a = socket.data.account && socket.data.active ? accounts.get(socket.data.account) : null; return a && ensureState(a) ? a : null; };
   const failMsg = (ack, e) => {
-    if (e instanceof Eco.Fail) return ack({ ok: false, msg: e.message });
+    // « aucune partie en cours » : le site se resynchronise (sa partie a déjà été réglée par le serveur)
+    if (e instanceof Eco.Fail) return ack({ ok: false, msg: e.message, code: /^Aucune? .+ en cours\.$/.test(e.message) ? 'nogame' : undefined });
     console.error(e);
     ack({ ok: false, msg: 'Erreur du serveur, réessayez.' });
   };
