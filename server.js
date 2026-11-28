@@ -36,19 +36,31 @@ function allow(socket, key, ms) {
    =================================================================== */
 const users = {}; // socket.id -> { username, key } ; le solde et le titre viennent du compte, jamais du navigateur
 
-function onlineList() {
+const SERVER_STARTED = Date.now();
+const isHidden = key => { const a = accounts.get(key); return !!(a && a.invisible && Admin.isAdmin(a)); };
+function onlineList(full) {
   const byKey = new Map();
   for (const u of Object.values(users)) {
     if (!u.key || byKey.has(u.key)) continue;
     const a = accounts.get(u.key), st = a && a.state;
-    byKey.set(u.key, { username: u.username, balance: st ? st.balance : 0, badge: st ? st.equippedBadge || '' : '', admin: Admin.isAdmin(a) });
+    byKey.set(u.key, { username: u.username, balance: st ? st.balance : 0, badge: st ? st.equippedBadge || '' : '', admin: Admin.isAdmin(a), invisible: isHidden(u.key) });
   }
-  return [...byKey.values()];
+  const list = [...byKey.values()];
+  return full ? list : list.filter(u => !u.invisible).map(({ invisible, ...u }) => u);
+}
+/* Chaque connexion reçoit la liste qui lui revient : complète pour un administrateur, sans les invisibles pour les autres */
+function sendOnline(target) {
+  const full = onlineList(true), pub = full.filter(u => !u.invisible).map(({ invisible, ...u }) => u);
+  const sockets = target ? [target] : [...io.of('/').sockets.values()];
+  for (const s of sockets) {
+    const a = s.data.active && s.data.account && accounts.get(s.data.account);
+    s.emit('update_online_list', a && Admin.isAdmin(a) ? full : pub);
+  }
 }
 let listTimer = null;
 function broadcastList() {
   if (listTimer) return;
-  listTimer = setTimeout(() => { listTimer = null; io.emit('update_online_list', onlineList()); }, 250);
+  listTimer = setTimeout(() => { listTimer = null; sendOnline(); }, 250);
 }
 function socketIdsOf(name) {
   const n = lower(name);
@@ -120,7 +132,7 @@ function publicRound() {
   };
 }
 function betList() {
-  return [...round.bets.values()]
+  return [...round.bets.values()].filter(b => !isHidden(b.key))
     .map(b => ({ username: b.username, amount: b.amount, cashedAt: b.cashedAt }))
     .sort((a, b) => b.amount - a.amount);
 }
@@ -227,7 +239,7 @@ function publicRace() {
   };
 }
 function raceBetList() {
-  return [...race.bets.values()].map(b => ({ username: b.username, horse: b.horse, amount: b.amount })).sort((a, b) => b.amount - a.amount);
+  return [...race.bets.values()].filter(b => !isHidden(b.key)).map(b => ({ username: b.username, horse: b.horse, amount: b.amount })).sort((a, b) => b.amount - a.amount);
 }
 let raceBetsTimer = null;
 function broadcastRaceBets() {
@@ -335,7 +347,7 @@ const lotoPot = () => round2(LOTO_SEED + loto.carry + lotoCount() * LOTO_PRICE *
 function lotoPublic() {
   return {
     id: loto.id, drawAt: loto.drawAt, pot: lotoPot(), tickets: lotoCount(), price: LOTO_PRICE, max: LOTO_MAX_TICKETS,
-    players: Object.values(loto.tickets).sort((a, b) => b.n - a.n).slice(0, 40).map(t => ({ username: t.username, n: t.n })),
+    players: Object.entries(loto.tickets).filter(([k]) => !isHidden(k)).map(([, t]) => t).sort((a, b) => b.n - a.n).slice(0, 40).map(t => ({ username: t.username, n: t.n })),
     last: lotoLast, serverNow: Date.now()
   };
 }
@@ -516,7 +528,7 @@ function bindAccount(socket, a) {
     }
   }
   socket.join('u:' + a._id);
-  users[socket.id] = { username: a.username, key: a._id };
+  users[socket.id] = { username: a.username, key: a._id, since: Date.now(), view: '', viewAt: Date.now() };
   const session = openSession(a);
   broadcastList();
   return session;
@@ -543,7 +555,7 @@ function ensureState(a) {
 function changed(a, ev, sendState) {
   Eco.touch(a.state);
   persist(a);
-  for (const e of ev || []) {
+  for (const e of (a.invisible ? [] : ev) || []) { // un administrateur invisible n'apparaît ni dans l'activité ni dans les gains
     if (e.type === 'bet') io.emit('live_bet', { username: a.username, game: e.game, amount: e.amount });
     if (e.type === 'win') {
       hourWins.push({ username: a.username, game: e.game, amount: e.amount, mult: e.mult, at: Date.now() });
@@ -606,7 +618,7 @@ function openSession(a) {
 }
 function publicAccount(a, token, session) {
   const st = ensureState(a);
-  return { ok: true, username: a.username, token, state: st ? Eco.snapshot(st) : null, heritage: a.heritage || [], season: season ? season.num : 0, guest: !!a.guest, admin: Admin.isAdmin(a),
+  return { ok: true, username: a.username, token, state: st ? Eco.snapshot(st) : null, heritage: a.heritage || [], season: season ? season.num : 0, guest: !!a.guest, admin: Admin.isAdmin(a), invisible: !!(Admin.isAdmin(a) && a.invisible),
     notes: (session && session.notes) || [], offlineGain: (session && session.offlineGain) || 0, live: liveInfo(a) };
 }
 
@@ -718,7 +730,61 @@ async function checkSeason() {
 /* ===================================================================
    ADMINISTRATION (admin.js)
    =================================================================== */
+/* État du serveur et activité des joueurs, pour la page d'administration */
+async function serverInfo() {
+  const mem = process.memoryUsage(), keys = new Set(Object.values(users).map(u => u.key).filter(Boolean));
+  let total = accounts.size;
+  if (mongo) { try { total = await mongo.countDocuments(); } catch {} }
+  const sum = m => [...m.values()].reduce((t, b) => t + (b.amount || 0), 0);
+  const cfg = season && Seasons.seasonConfig(season.num);
+  return {
+    startedAt: SERVER_STARTED, now: Date.now(), node: process.version, rss: mem.rss, heap: mem.heapUsed,
+    storage: mongo ? 'MongoDB' : 'Fichier local', accountsTotal: total, accountsLoaded: accounts.size,
+    sockets: io.of('/').sockets.size, online: keys.size,
+    guestsOnline: [...keys].filter(k => { const a = accounts.get(k); return a && a.guest; }).length,
+    invisible: [...keys].filter(isHidden).length,
+    season: season ? { num: season.num, name: cfg ? cfg.name : '', endAt: season.endAt } : null,
+    crash: round ? { phase: round.phase, bets: round.bets.size, total: round2(sum(round.bets)) } : null,
+    race: race ? { phase: race.phase, bets: race.bets.size, total: round2(sum(race.bets)) } : null,
+    duels: duels.size, duelsTotal: round2([...duels.values()].reduce((t, d) => t + d.amount, 0)),
+    loto: loto ? { tickets: lotoCount(), players: Object.keys(loto.tickets).length, pot: lotoPot(), drawAt: loto.drawAt } : null,
+    winsHour: hourWins.filter(w => Date.now() - w.at < 3600000).length,
+    admins: (process.env.ADMIN_USERS || '').split(',').map(x => x.trim()).filter(Boolean)
+  };
+}
+function livePlayers() {
+  const byKey = new Map();
+  for (const [id, u] of Object.entries(users)) {
+    if (!u.key) continue;
+    const cur = byKey.get(u.key);
+    if (!cur || (u.viewAt || 0) > (cur.viewAt || 0)) byKey.set(u.key, { ...u, devices: (cur ? cur.devices : 0) + 1 });
+    else cur.devices++;
+  }
+  return [...byKey.values()].map(u => {
+    const a = accounts.get(u.key), st = (a && a.state) || {}, priv = (a && a.priv) || {}, act = [];
+    const cb = round && round.bets.get(u.key); if (cb) act.push({ g: 'crash', amount: cb.amount, cashedAt: cb.cashedAt });
+    const rb = race && race.bets.get(u.key); if (rb) act.push({ g: 'course', amount: rb.amount, horse: rb.horse });
+    if (priv.mines) act.push({ g: 'mines', amount: priv.mines.bet, found: priv.mines.found, bombs: priv.mines.bombs });
+    if (priv.hilo) act.push({ g: 'hilo', amount: priv.hilo.bet, streak: priv.hilo.streak });
+    if (priv.bj) act.push({ g: 'blackjack', amount: priv.bj.bet });
+    if (priv.scratch) act.push({ g: 'grattage', amount: priv.scratch.bet });
+    if (priv.tir) act.push({ g: 'tir' });
+    const ar = st.arcade || {};
+    if (ar.coffre && ar.coffre.live) act.push({ g: 'coffre', tries: ar.coffre.live.rows.length });
+    if (ar.taquin && ar.taquin.live) act.push({ g: 'taquin', moves: ar.taquin.live.moves });
+    const open = [...duels.values()].filter(d => d.fromKey === u.key);
+    if (open.length) act.push({ g: 'duel', amount: round2(open.reduce((t, d) => t + d.amount, 0)), n: open.length });
+    return {
+      key: u.key, username: u.username, guest: !!(a && a.guest), admin: Admin.isAdmin(a), invisible: !!(a && a.invisible),
+      balance: round2(st.balance || 0), level: Eco.levelOf(Number(st.xp) || 0), games: st.gamesPlayed || 0,
+      view: u.view || '', viewAt: u.viewAt || 0, since: u.since || 0, devices: u.devices, activity: act,
+      ban: null, mute: a && a.mute ? a.mute : null, online: true, lastSeen: Date.now(), created: (a && a.created) || 0
+    };
+  }).sort((x, y) => y.activity.length - x.activity.length || (y.viewAt || 0) - (x.viewAt || 0));
+}
+
 const Admin = require('./admin')({
+  serverInfo, livePlayers, sendOnline, refreshBets: () => { broadcastBets(); broadcastRaceBets(); broadcastLoto(); },
   io, accounts, users, getAccount, allAccounts, persist, removeAccount, ensureState, changed, broadcastList, Eco, Seasons, scryptHash, closeDuel,
   metaCol: () => metaCol, mongo: () => mongo, startBalance,
   seasonCfg: () => (season ? Seasons.seasonConfig(season.num) : null),
@@ -736,7 +802,7 @@ io.on('connection', socket => {
   if (season) socket.emit('season_info', publicSeason());
   socket.emit('race_bets', raceBetList());
   socket.emit('loto_state', lotoPublic());
-  socket.emit('update_online_list', onlineList());
+  sendOnline(socket);
 
   /* Compte actif de cette connexion (null si non connecté ou remplacé par un autre appareil) */
   const acct = () => { const a = socket.data.account && socket.data.active ? accounts.get(socket.data.account) : null; return a && ensureState(a) ? a : null; };
@@ -747,10 +813,17 @@ io.on('connection', socket => {
   };
 
   socket.on('time_sync', (_, ack) => reply(ack)(Date.now()));
+  socket.data.connectedAt = Date.now();
   Admin.attach(socket, acct); // outils d'administration (réservés aux comptes de ADMIN_USERS)
 
   // Le site annonce sa présence : rien d'autre n'est lu (solde et titre viennent du compte)
-  socket.on('user_join', () => { const a = acct(); if (a) { users[socket.id] = { username: a.username, key: a._id }; socket.join('u:' + a._id); broadcastList(); } });
+  socket.on('user_join', () => { const a = acct(); if (a) { users[socket.id] = { ...(users[socket.id] || { since: Date.now(), view: '', viewAt: Date.now() }), username: a.username, key: a._id }; socket.join('u:' + a._id); broadcastList(); } });
+  // page ou jeu ouvert par le joueur (affiché aux administrateurs)
+  socket.on('presence', data => {
+    const u = users[socket.id], v = String((data && data.view) || '');
+    if (!u || !allow(socket, 'presence', 300)) return;
+    if (/^[a-z-]{2,20}$/.test(v) && v !== u.view) { u.view = v; u.viewAt = Date.now(); }
+  });
   // Anciennes versions du site : ces messages ne sont plus écoutés (le solde n'est plus fourni par le navigateur)
   ['update_balance', 'big_win', 'game_win', 'plinko_big', 'place_bet'].forEach(ev => socket.on(ev, () => {}));
 
