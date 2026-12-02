@@ -78,7 +78,7 @@ module.exports = function setupAdmin(ctx) {
     return {
       key: a._id, username: a.username, guest: !!a.guest, admin: isAdmin(a), invisible: !!a.invisible,
       balance: r2(st.balance || 0), level: Eco.levelOf(Number(st.xp) || 0), games: st.gamesPlayed || 0,
-      created: a.created || 0, lastSeen: st.lastSeen || a.savedAt || 0, online: online(a._id),
+      created: a.created || 0, lastSeen: Math.max(st.lastSeen || 0, (a.stats && a.stats.lastSeen) || 0) || a.savedAt || 0, online: online(a._id), playMs: (a.stats && a.stats.playMs) || 0,
       ban: banInfo(a), mute: muteInfo(a)
     };
   }
@@ -131,7 +131,7 @@ module.exports = function setupAdmin(ctx) {
       return { invisible: me.invisible, log: [me.invisible ? 'activé' : 'désactivé'] };
     },
     async top(me, d) {
-      const by = ['balance', 'level', 'games'].includes(d.by) ? d.by : 'balance';
+      const by = ['balance', 'level', 'games', 'playMs'].includes(d.by) ? d.by : 'balance';
       const list = (await allAccounts()).filter(a => a.state).map(summary).sort((x, y) => y[by] - x[by]).slice(0, 30);
       return { list };
     },
@@ -141,7 +141,7 @@ module.exports = function setupAdmin(ctx) {
     async get(me, d) {
       const a = await findTarget(d.target);
       ensureState(a);
-      return { account: { ...summary(a), state: a.state ? Eco.snapshot(a.state) : null, heritage: a.heritage || [], devices: (a.tokens || []).length } };
+      return { account: { ...summary(a), state: a.state ? Eco.snapshot(a.state) : null, heritage: a.heritage || [], devices: (a.tokens || []).length, stats: ctx.Stats.report(a, await allAccounts()) } };
     },
     async balance(me, d) {
       const a = await findTarget(d.target), st = ensureState(a);
@@ -298,7 +298,7 @@ module.exports = function setupAdmin(ctx) {
           addLog(me.username, OP_NAMES[op] || op, res.a ? res.a.username : '', (res.log || []).filter(Boolean).join(', '));
         }
         const out = { ok: true, ...res };
-        if (res.a) { ensureState(res.a); out.account = op === 'delete' ? null : { ...summary(res.a), state: res.a.state ? Eco.snapshot(res.a.state) : null, heritage: res.a.heritage || [], devices: (res.a.tokens || []).length }; delete out.a; }
+        if (res.a) { ensureState(res.a); out.account = op === 'delete' ? null : { ...summary(res.a), state: res.a.state ? Eco.snapshot(res.a.state) : null, heritage: res.a.heritage || [], devices: (res.a.tokens || []).length, stats: ctx.Stats.report(res.a, await allAccounts()) }; delete out.a; }
         delete out.skipLog;
         if (op !== 'logs') delete out.log;
         ack(out);
