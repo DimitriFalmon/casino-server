@@ -232,6 +232,7 @@ function settle(st, ev, game, bet, payout, mult, opts = {}) {
   if (net > 0) { bump(st, 'profit', net); if (net > st.c.bestWin) st.c.bestWin = net; }
   xpFromGame(st, game, bet);
   if (net > 0) ev.push({ type: 'win', game, amount: net, mult: mult || 0 });
+  ev.push({ type: 'game', game, bet, payout }); // pour les statistiques des joueurs
   return payout;
 }
 
