@@ -200,7 +200,7 @@ function endRound() {
       ? { status: 'cashed', mult: b.cashedAt, payout: b.payout }
       : { status: 'lost', point: round.point });
     const a = b.cashedAt == null && accounts.get(b.key);
-    if (a && a.state && a.state.season === b.season) { Eco.settle(a.state, [], 'Aviateur', b.amount, 0, round.point); changed(a, [], true); }
+    if (a && a.state && a.state.season === b.season) { const ev = []; Eco.settle(a.state, ev, 'Aviateur', b.amount, 0, round.point); changed(a, ev, true); }
   }
   while (results.size > 5000) results.delete(results.keys().next().value);
   history.unshift({ id: round.id, point: round.point, seed: round.seed, hash: round.hash });
@@ -529,6 +529,7 @@ function bindAccount(socket, a) {
   }
   socket.join('u:' + a._id);
   users[socket.id] = { username: a.username, key: a._id, since: Date.now(), view: '', viewAt: Date.now() };
+  Stats.session(a, socket, ipOf(socket));
   const session = openSession(a);
   broadcastList();
   return session;
@@ -555,6 +556,7 @@ function ensureState(a) {
 function changed(a, ev, sendState) {
   Eco.touch(a.state);
   persist(a);
+  for (const e of ev || []) if (e.type === 'game') Stats.game(a, e.game, e.bet, e.payout);
   for (const e of (a.invisible ? [] : ev) || []) { // un administrateur invisible n'apparaît ni dans l'activité ni dans les gains
     if (e.type === 'bet') io.emit('live_bet', { username: a.username, game: e.game, amount: e.amount });
     if (e.type === 'win') {
@@ -629,6 +631,7 @@ function publicAccount(a, token, session) {
    =================================================================== */
 const Seasons = require('./saisons');
 const Eco = require('./economie');
+const Stats = require('./stats');
 Eco.setSeasonSource(() => (season ? Seasons.seasonConfig(season.num) : null));
 const SEASON_FILE = path.join(__dirname, 'season.json');
 let metaCol = null;      // collection MongoDB « meta » si configurée
@@ -774,7 +777,9 @@ function livePlayers() {
     if (ar.taquin && ar.taquin.live) act.push({ g: 'taquin', moves: ar.taquin.live.moves });
     const open = [...duels.values()].filter(d => d.fromKey === u.key);
     if (open.length) act.push({ g: 'duel', amount: round2(open.reduce((t, d) => t + d.amount, 0)), n: open.length });
+    const sx = a ? Stats.ensure(a) : {};
     return {
+      lastAction: sx.lastAction || 0, todayMs: (sx.days || {})[new Date().toLocaleDateString('fr-CA', { timeZone: 'Europe/Paris' })] || 0, playMs: sx.playMs || 0,
       key: u.key, username: u.username, guest: !!(a && a.guest), admin: Admin.isAdmin(a), invisible: !!(a && a.invisible),
       balance: round2(st.balance || 0), level: Eco.levelOf(Number(st.xp) || 0), games: st.gamesPlayed || 0,
       view: u.view || '', viewAt: u.viewAt || 0, since: u.since || 0, devices: u.devices, activity: act,
@@ -784,6 +789,7 @@ function livePlayers() {
 }
 
 const Admin = require('./admin')({
+  Stats,
   serverInfo, livePlayers, sendOnline, refreshBets: () => { broadcastBets(); broadcastRaceBets(); broadcastLoto(); },
   io, accounts, users, getAccount, allAccounts, persist, removeAccount, ensureState, changed, broadcastList, Eco, Seasons, scryptHash, closeDuel,
   metaCol: () => metaCol, mongo: () => mongo, startBalance,
@@ -839,6 +845,7 @@ io.on('connection', socket => {
       const ev = [];
       try {
         const res = fn(a.state, a.priv, data && typeof data === 'object' ? data : {}, ev);
+        Stats.action(a);
         changed(a, ev);
         const st = a.state;
         // les clics arrivent souvent : on ne renvoie que ce qui change
@@ -1083,7 +1090,7 @@ io.on('connection', socket => {
     if (await getAccount(key)) return ack({ ok: false, code: 'taken', msg: 'Ce pseudo est déjà pris.' });
     if (round.bets.has(g._id) || race.bets.has(g._id) || [...duels.values()].some(d => d.fromKey === g._id)) return ack({ ok: false, msg: 'Attendez la fin de vos mises en cours (Aviateur, Course, Duels) avant de créer votre compte.' });
     const salt = crypto.randomBytes(16).toString('hex');
-    const a = { _id: key, username, salt, hash: await scryptHash(pw, salt), state: g.state, priv: g.priv, eco: g.eco, savedAt: Date.now(), created: Date.now(), tokens: [], heritage: g.heritage || [], season: g.season };
+    const a = { _id: key, username, salt, hash: await scryptHash(pw, salt), state: g.state, priv: g.priv, eco: g.eco, stats: g.stats, savedAt: Date.now(), created: g.created || Date.now(), tokens: [], heritage: g.heritage || [], season: g.season };
     const token = newToken(a);
     persist(a);
     if (loto.tickets[g._id]) { loto.tickets[key] = { ...loto.tickets[g._id], username }; delete loto.tickets[g._id]; saveLoto(); }
@@ -1275,6 +1282,7 @@ setInterval(() => {
     const a = s.data.active && s.data.account && accounts.get(s.data.account);
     if (!a || done.has(a._id) || !a.state || !season || a.state.season !== season.num) continue;
     done.add(a._id);
+    Stats.tick(a, s, (users[s.id] || {}).view, 1000); // temps de jeu
     a.priv = a.priv || {};
     const got = Eco.accrue(a.state, a.priv, now);
     a.state.lastSeen = now;
