@@ -723,6 +723,15 @@ async function initSeasons() {
     await saveMeta();
     console.log(`Saison de Noël relancée : lancement le ${new Date(season.endAt).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}`);
   }
+  // Lancement de Noël fixé au 4 décembre à 18 h, heure de Saint-Martin (22 h UTC), une seule fois
+  const NOEL_AT = Date.parse('2026-12-04T22:00:00Z');
+  if (!flags.noelAt18 && flags.noelRelaunch && season && Date.now() < NOEL_AT) {
+    if (season.relaunch) season.endAt = NOEL_AT;                                       // compte à rebours encore en cours
+    else if (season.num === 2 && Seasons.seasonConfig(2).layout === 'noel') season = { num: 1, startAt: Date.now(), endAt: NOEL_AT, relaunch: true }; // déjà lancé : on revient au compte à rebours
+    flags.noelAt18 = true;
+    await saveMeta();
+    console.log(`Lancement de Noël fixé au ${new Date(NOEL_AT).toLocaleString('fr-FR', { timeZone: 'America/Marigot' })} (heure de Saint-Martin)`);
+  }
   await migratePass();
   setInterval(checkSeason, 2000); // vérification légère : le changement de saison tombe à la seconde près
   io.emit('season_info', publicSeason());
