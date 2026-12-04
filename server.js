@@ -43,7 +43,7 @@ function onlineList(full) {
   for (const u of Object.values(users)) {
     if (!u.key || byKey.has(u.key)) continue;
     const a = accounts.get(u.key), st = a && a.state;
-    byKey.set(u.key, { username: u.username, balance: st ? st.balance : 0, badge: st ? st.equippedBadge || '' : '', admin: Admin.isAdmin(a), invisible: isHidden(u.key) });
+    byKey.set(u.key, { username: u.username, balance: st ? st.balance : 0, badge: st ? st.equippedBadge || '' : '', admin: Admin.isAdmin(a), invisible: isHidden(u.key), faction: Factions.badge(u.key) });
   }
   const list = [...byKey.values()];
   return full ? list : list.filter(u => !u.invisible).map(({ invisible, ...u }) => u);
@@ -471,6 +471,7 @@ function persist(a) {
   if (!flushTimer) flushTimer = setTimeout(flushAccounts, 1000);
 }
 function removeAccount(key) { // supprime un compte (invité transformé, ou invité inactif)
+  try { Factions.removeMember(key); } catch {}
   accounts.delete(key);
   dirty.delete(key);
   if (mongo) mongo.deleteOne({ _id: key }).catch(e => console.error('Suppression impossible :', e.message));
@@ -675,7 +676,8 @@ function addHeritage(a, tag, label, num, id) {
 async function closeSeason(num, name, quiet) { // quiet : remise à zéro seule, sans titres ni Panthéon
   const all = await allAccounts();
   const players = all.filter(a => a.state && (num === 0 || Number(a.state.season) === num) && (Number(a.state.gamesPlayed) > 0 || Number(a.state.totalClicks) > 0));
-  const ranked = players.slice().sort((x, y) => (Number(y.state.balance) || 0) - (Number(x.state.balance) || 0));
+  const fortune = a => (Number(a.state.balance) || 0) + Eco.bankTotal(a.state); // le coffre de la banque compte dans la fortune
+  const ranked = players.slice().sort((x, y) => fortune(y) - fortune(x));
   const short = num === 0 ? 'BÊTA' : `S${num}`, long = num === 0 ? 'de la bêta' : `de la saison ${num}`;
   if (!quiet) ranked.forEach((a, i) => {
     if (num === 0) addHeritage(a, 'PIONNIER BÊTA', 'Pionnier de la bêta', 0, 'beta');
@@ -687,9 +689,11 @@ async function closeSeason(num, name, quiet) { // quiet : remise à zéro seule,
     if (lvl >= Seasons.MAX_LEVEL) addHeritage(a, `VÉTÉRAN ${short}`, `Niveau ${Seasons.MAX_LEVEL} ${long}`, num, `s${num}-veteran`);
     else if (num > 0 && lvl >= Seasons.PRESTIGE_LEVEL) addHeritage(a, `PRESTIGE ${short}`, `Piste Prestige ${long}`, num, `s${num}-prestige`);
   });
+  await Factions.load();
+  const factionTop = quiet ? [] : Factions.closeSeason(num, addHeritage, new Map(all.map(a => [a._id, a])));
   if (num === 0) all.forEach(a => addHeritage(a, 'PIONNIER BÊTA', 'Pionnier de la bêta', 0, 'beta')); // tous les comptes de la bêta
-  if (!quiet) hall.unshift({ num, name, endedAt: Date.now(), players: players.length,
-    top: ranked.slice(0, 10).map(a => ({ username: a.username, balance: Math.round((Number(a.state.balance) || 0) * 100) / 100, level: levelOf(a.state) })) });
+  if (!quiet) hall.unshift({ num, name, endedAt: Date.now(), players: players.length, factions: factionTop,
+    top: ranked.slice(0, 10).map(a => ({ username: a.username, balance: Math.round(fortune(a) * 100) / 100, level: levelOf(a.state) })) });
   hall.length = Math.min(hall.length, 36);
   const next = num + 1;
   all.forEach(a => {
@@ -817,6 +821,11 @@ const Admin = require('./admin')({
   openDuelsOf: key => [...duels.values()].filter(d => d.fromKey === key).map(d => d.id),
   endSeasonNow: async () => { if (!season) throw new Error('Aucune saison en cours.'); season.endAt = Date.now(); await checkSeason(); }
 });
+const Factions = require('./factions')({
+  io, getAccount, persist, ensureState, changed, Eco,
+  metaCol: () => metaCol, seasonNum: () => (season ? season.num : 0),
+  isOnline: key => Object.values(users).some(u => u.key === key)
+});
 
 io.on('connection', socket => {
   socket.emit('crash_state', { ...publicRound(), history: history.slice(0, 14) });
@@ -841,6 +850,7 @@ io.on('connection', socket => {
 
   socket.on('time_sync', (_, ack) => reply(ack)(Date.now()));
   socket.data.connectedAt = Date.now();
+  Factions.attach(socket, acct); // factions : création, invitations, cagnotte
   Admin.attach(socket, acct); // outils d'administration (réservés aux comptes de ADMIN_USERS)
 
   // Le site annonce sa présence : rien d'autre n'est lu (solde et titre viennent du compte)
@@ -864,6 +874,7 @@ io.on('connection', socket => {
       if (!allow(socket, 'act:' + name, GAP[name] || GAP.default)) return ack({ ok: false, msg: 'Doucement : une action à la fois.' });
       const ev = [];
       try {
+        if (name === 'bank_deposit') a.priv.bankBonus = Factions.bankBonus(a._id); // bonus de taux des factions
         const res = fn(a.state, a.priv, data && typeof data === 'object' ? data : {}, ev);
         Stats.action(a);
         changed(a, ev);
@@ -882,7 +893,7 @@ io.on('connection', socket => {
     const mute = Admin.muteInfo(a);
     if (mute) return socket.emit('admin_notice', { text: `Vous ne pouvez pas écrire dans le tchat${mute.until ? ' pour le moment' : ''}${mute.reason ? ` : ${mute.reason}` : '.'}` });
     a.state.c.chats++;
-    io.emit('chat_message', { username: a.username, text, badge: a.state.equippedBadge || '', admin: Admin.isAdmin(a) });
+    io.emit('chat_message', { username: a.username, text, badge: a.state.equippedBadge || '', admin: Admin.isAdmin(a), faction: Factions.badge(a._id) });
   });
 
   socket.on('send_money', (data, ack) => {
@@ -1319,7 +1330,7 @@ setInterval(() => { quietDirty.forEach(id => { const a = accounts.get(id); if (a
 
 startBetting();
 startRaceBetting();
-initAccounts().then(initSeasons);
+initAccounts().then(initSeasons).then(() => Factions.load());
 
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => console.log(`Serveur en écoute sur le port ${PORT}`))
