@@ -14,6 +14,7 @@
 'use strict';
 const crypto = require('crypto');
 const R = require('./regles');
+const Luge = require('./luge');
 
 /* ----- Outils ----- */
 const r2 = n => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
@@ -42,9 +43,9 @@ const HOUSE = 0.97;
 const MAX_LEVEL = 50;
 const xpForLevel = L => { if (L <= 1) return 0; const n = L - 1; return 150 * n + 20 * n * (n - 1) + (n - 1) * n * (2 * n - 1) / 2; };
 const levelOf = xp => { let L = 1; while (L < MAX_LEVEL && xp >= xpForLevel(L + 1)) L++; return L; };
-const XP_WEIGHT = { 'Plinko': 0.3, 'Pile ou face': 0.5, 'Machine à sous': 0.6, 'Roue de la fortune': 0.7, 'Grattage': 0.8, 'Mines': 1, 'Hilo': 1, 'Duel': 1, 'Blackjack': 1.2, 'Aviateur': 1.5, 'Course': 1.5 };
+const XP_WEIGHT = { 'Plinko': 0.3, 'Pile ou face': 0.5, 'Machine à sous': 0.6, 'Roue de la fortune': 0.7, 'Grattage': 0.8, 'Mines': 1, 'Hilo': 1, 'Duel': 1, 'Blackjack': 1.2, 'Aviateur': 1.5, 'Course': 1.5, 'Descente': 1.2 };
 const XP_DAILY_CAP = 4000, XP_OVER_CAP = 0.25, XP_DAILY_MAX = 6000, XP_GOAL = 250, XP_DAILY_GOAL = 400, XP_TICKET = 10;
-const PASS_THEMES = ['or_massif', 'banquise', 'magma'];
+const PASS_THEMES = ['or_massif', 'banquise', 'magma', 'feerie'];
 const ARCADE_RUNS = 5;
 const COIN_SKINS = ['or', 'argent', 'onyx', 'emeraude'];
 const SUITS = ['♠', '♥', '♦', '♣'];
@@ -63,7 +64,7 @@ function newState(startBalance) {
     clicker: { up: {}, bought: 0, boosts: 0, clickEarned: 0, autoEarned: 0 },
     c, seen: {}, loto: {}, plinkoBig: [], fast: false,
     boost: null, malus: {}, goals: {}, daily: { day: '', ids: [], prog: {}, claimed: {} }, theme: 'tapis', lastSeen: Date.now(),
-    arcade: null, hiloCard: { r: rint(13) + 1, s: SUITS[rint(4)] }
+    arcade: null, advent: null, hiloCard: { r: rint(13) + 1, s: SUITS[rint(4)] }
   };
 }
 /* Remet en forme une progression enregistrée (les anciennes venaient du navigateur) */
@@ -113,6 +114,9 @@ function normalize(raw, startBalance) {
       s.arcade[id] = { runs: Math.min(ARCADE_RUNS, Math.floor(num(o.runs))), best: Math.floor(num(o.best)), live: null }; // une partie de logique non terminée est abandonnée
     }
   }
+  const av = obj(raw.advent);
+  s.advent = typeof av.day === 'string' ? { day: av.day, prog: num(av.prog), done: {}, streak: Math.floor(num(av.streak)), last: typeof av.last === 'string' ? av.last : '' } : null;
+  if (s.advent) Object.keys(obj(av.done)).forEach(k => { if (/^\d{4}-\d{2}-\d{2}$/.test(k)) s.advent.done[k] = true; });
   const hc = obj(raw.hiloCard);
   s.hiloCard = hc.r >= 1 && hc.r <= 13 && SUITS.includes(hc.s) ? { r: Math.floor(hc.r), s: hc.s } : d.hiloCard;
   return s;
@@ -177,7 +181,39 @@ function ensureDay(st) {
   const k = parisDay();
   if (st.daily.day !== k) st.daily = { day: k, ids: pickDaily(k), prog: {}, claimed: {} };
 }
-function bump(st, key, n) { ensureDay(st); st.daily.prog[key] = r2((st.daily.prog[key] || 0) + n); }
+function bump(st, key, n) { ensureDay(st); st.daily.prog[key] = r2((st.daily.prog[key] || 0) + n); adventBump(st, key, n); }
+
+/* ----- Calendrier de l'Avent ----- */
+const adventOn = () => !!(seasonCfg() && seasonCfg().advent);
+const adventPick = day => R.ADVENT_POOL[dayHash('avent:' + day) % R.ADVENT_POOL.length];
+function adventSt(st) {
+  const day = parisDay();
+  if (!st.advent) st.advent = { day, prog: 0, done: {}, streak: 0, last: '' };
+  if (st.advent.day !== day) { st.advent.day = day; st.advent.prog = 0; }
+  return st.advent;
+}
+function adventBump(st, key, n) {
+  if (!adventOn()) return;
+  const a = adventSt(st), g = adventPick(a.day);
+  if (g.key === key && !a.done[a.day]) a.prog = r2(a.prog + n);
+}
+function adventReward(st, day) { // même calcul que le site
+  const a = adventSt(st), yest = new Date(Date.parse(day + 'T12:00:00Z') - 86400000).toISOString().slice(0, 10);
+  const streak = a.last === yest ? a.streak + 1 : 1, sp = day.endsWith('-12-24') ? 24 : day.endsWith('-12-25') ? 25 : 0;
+  return { streak, money: r2(R.ADVENT_BASE * Math.min(3, 1 + 0.2 * (streak - 1)) * (sp ? 3 : 1)), boost: sp === 24 ? 10 : sp === 25 ? 50 : 0, title: sp === 25 ? 'ESPRIT DE NOËL' : '' };
+}
+function adventClaim(st) {
+  if (!adventOn()) fail('Le calendrier de l’Avent n’est pas ouvert.');
+  const a = adventSt(st), day = a.day, g = adventPick(day);
+  if (a.done[day]) fail('La case du jour est déjà ouverte.');
+  if (a.prog < g.goal) fail('Le défi du jour n’est pas encore réussi.');
+  const r = adventReward(st, day);
+  a.done[day] = true; a.streak = r.streak; a.last = day;
+  credit(st, r.money); xpAdd(st, R.ADVENT_XP);
+  if (r.boost) st.boostItems[r.boost] = (st.boostItems[r.boost] || 0) + 1;
+  if (r.title && !st.passTitles.includes(r.title)) st.passTitles.push(r.title);
+  return { day, ...r, xp: R.ADVENT_XP };
+}
 const xpAdd = (st, n) => { if (n > 0) st.xp = (st.xp || 0) + n; };
 function xpToday(st) {
   const day = parisDay();
@@ -512,6 +548,7 @@ function resolveActive(st, priv, ev) {
   }
   if (priv.bj) { bjDealerPlays(priv); const r = bjFinish(st, priv, ev); notes.push(`Main de blackjack terminée automatiquement : ${r.got} $ rendus.`); }
   if (priv.scratch) { const r = scratchDone(st, priv, {}, ev); if (r.got) notes.push(`Carte à gratter terminée : ${r.got} $.`); }
+  if (priv.luge) { lugeForfeit(st, priv, ev); notes.push('Descente interrompue (page fermée) : mise perdue.'); }
   priv.tir = null;
   return notes;
 }
@@ -738,6 +775,7 @@ function tirEnd(st, priv, d) {
   const g = arcadeG(st, 'tir'), record = hits > g.best;
   g.best = Math.max(g.best, hits);
   if (run.paid) arcadeGain(st, earned, hits * 3); else earned = 0;
+  if (hits) bump(st, 'tirhits', hits);
   return { hits, earned, paid: run.paid, record, capped: hits < bulls.length };
 }
 
@@ -761,6 +799,7 @@ function coffreFinish(st, priv, win) {
   const g = arcadeG(st, 'coffre'), l = g.live, code = priv.coffre ? priv.coffre.code : [];
   const tries = l.rows.length, gain = win && l.paid ? r2(l.base * coffreMult(tries)) : 0;
   arcadeGain(st, gain, win ? 40 : 0);
+  if (win) bump(st, 'coffre', 1);
   const record = win && (!g.best || tries < g.best);
   if (record) g.best = tries;
   g.live = null; priv.coffre = null;
@@ -796,6 +835,7 @@ function taquinFinish(st, win) {
   const g = arcadeG(st, 'taquin'), l = g.live;
   const gain = win && l.paid ? r2(l.base * taquinMult(l.moves)) : 0;
   arcadeGain(st, gain, win ? 40 : 0);
+  if (win) bump(st, 'taquin', 1);
   const record = win && (!g.best || l.moves < g.best);
   if (record) g.best = l.moves;
   g.live = null;
@@ -812,6 +852,49 @@ function taquinMove(st, priv, d) {
 }
 function taquinGiveUp(st) { if (!arcadeG(st, 'taquin').live) fail('Aucun taquin en cours.'); return taquinFinish(st, false); }
 
+/* =====================================================================
+   LA DESCENTE (jeu de la saison de Noël) : luge, sapins, multiplicateur
+   Le serveur tire la piste (graine), le site n'envoie que ses coups de
+   volant ; le serveur rejoue la descente avec luge.js et décide seul.
+   ===================================================================== */
+const LUGE_TIMEOUT = 10 * 60 * 1000;
+function lugeForfeit(st, priv, ev) { // partie abandonnée : mise perdue
+  const run = priv.luge; priv.luge = null;
+  if (run) settle(st, ev, 'Descente', run.bet, 0, 0);
+  return run;
+}
+function lugeStart(st, priv, d, ev) {
+  if (!seasonCfg() || !(seasonCfg().seasonGames || []).includes('descente')) fail('La Descente n’est pas disponible cette saison.');
+  if (priv.luge) lugeForfeit(st, priv, ev); // une ancienne descente jamais terminée
+  const bet = readBet(st, d.amount);
+  if (bet > Luge.MAX_BET) fail(`Mise maximum à La Descente : ${Luge.MAX_BET.toLocaleString('fr-FR')} $.`);
+  debit(st, bet); ev.push({ type: 'bet', game: 'Descente', amount: bet });
+  priv.luge = { bet, seed: crypto.randomInt(1, 2 ** 31 - 1), at: Date.now() };
+  return { bet, seed: priv.luge.seed };
+}
+function lugeEnd(st, priv, d, ev, now = Date.now()) {
+  const run = priv.luge || fail('Aucune descente en cours.');
+  if (Number(d.seed) !== run.seed) fail('Cette descente est déjà terminée.');
+  priv.luge = null;
+  const elapsed = now - run.at;
+  // le site ne peut pas aller plus vite que le temps réel, ni ralentir le jeu pour mieux viser
+  const maxTicks = Math.floor(elapsed / 1000 * Luge.HZ) + 30;
+  const minTicks = Math.max(0, Math.floor((elapsed / 1000 * 0.85 - 2) * Luge.HZ));
+  let ticks = Math.max(0, Math.min(Math.floor(Number(d.ticks) || 0), maxTicks, Luge.FINISH));
+  const inputs = (Array.isArray(d.inputs) ? d.inputs : []).slice(0, 30000)
+    .filter(x => Array.isArray(x) && Number.isFinite(Number(x[0])) && [-1, 0, 1].includes(Number(x[1])))
+    .map(x => [Math.floor(Number(x[0])), Number(x[1])]);
+  const check = Math.min(Math.max(ticks, minTicks), Luge.FINISH);
+  const sim = Luge.replay(run.seed, inputs, check);
+  const crashed = sim.crashed || !!d.crashed || elapsed > LUGE_TIMEOUT;
+  if (sim.crashed) ticks = Math.min(ticks, sim.tick);
+  const m = crashed ? 0 : Luge.multAt(ticks);
+  const got = settle(st, ev, 'Descente', run.bet, crashed ? 0 : r2(run.bet * m), m);
+  if (!crashed && m >= 2) bump(st, 'sled2', 1);
+  if (ticks >= 30 * Luge.HZ) bump(st, 'sled30', 1);
+  return { crashed, mult: crashed ? 0 : m, reached: Luge.multAt(ticks), secs: Math.round(ticks / Luge.HZ * 10) / 10, got, bet: run.bet, desync: sim.crashed && !d.crashed };
+}
+
 /* Table des actions que le site peut demander : nom -> fonction(st, priv, data, ev) */
 const ACTIONS = {
   coin_play: coinPlay, plinko_drop: plinkoDrop, slots_spin: slotsSpin, wheel_spin: wheelSpin,
@@ -826,6 +909,8 @@ const ACTIONS = {
   tir_start: tirStart, tir_end: tirEnd,
   coffre_start: coffreStart, coffre_guess: coffreGuess, coffre_giveup: coffreGiveUp,
   taquin_start: taquinStart, taquin_move: taquinMove, taquin_giveup: taquinGiveUp,
+  descente_start: lugeStart, descente_end: lugeEnd,
+  advent_claim: adventClaim,
   sync: () => ({}) // renvoie simplement la progression à jour
 };
 
