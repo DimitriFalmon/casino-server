@@ -140,8 +140,29 @@ const DAILY_POOL = [
   { id: 'd_race', title: 'Jour de course', desc: 'Parier sur 5 courses de chevaux', key: 'races', goal: 5, reward: 100 }
 ];
 const DAILY_BONUS_S = 180;
-const THEMES = [{ id: 'tapis', price: 0 }, { id: 'or_massif', price: null, pass: true }, { id: 'banquise', price: null, pass: true }, { id: 'magma', price: null, pass: true }, { id: 'vert', price: 0 }, { id: 'velours', price: 20000 }, { id: 'minuit', price: 20000 }, { id: 'ebene', price: 300000 }, { id: 'neon', price: 2000000 }];
+/* Calendrier de l'Avent (saisons avec advent: true) : un défi par jour, le même pour tout le monde */
+const ADVENT_POOL = [
+  { id: 'a_games', title: 'Tournée des tables', desc: 'Jouer 25 parties (mise de 10 $ ou plus)', key: 'games', goal: 25 },
+  { id: 'a_wins', title: 'Mains chaudes', desc: 'Gagner 10 parties', key: 'wins', goal: 10 },
+  { id: 'a_profit', title: 'Hotte bien remplie', desc: 'Gagner 2 500 $ de bénéfice aux jeux', key: 'profit', goal: 2500, fmt: 'money' },
+  { id: 'a_wager', title: 'Grand train', desc: 'Miser 5 000 $ au total', key: 'wager', goal: 5000, fmt: 'money' },
+  { id: 'a_clicks', title: 'Atelier du Père Noël', desc: 'Cliquer 1 000 fois sur le diamant', key: 'clicks', goal: 1000 },
+  { id: 'a_upgrades', title: 'Jouets neufs', desc: 'Acheter 5 améliorations du clicker', key: 'upgrades', goal: 5 },
+  { id: 'a_crash', title: 'Traîneau volant', desc: 'Encaisser 3 fois à 2× ou plus à l’Aviateur', key: 'crash2', goal: 3 },
+  { id: 'a_gems', title: 'Mine de cadeaux', desc: 'Trouver 20 diamants aux Mines', key: 'gems', goal: 20 },
+  { id: 'a_bj', title: 'Croupier en pull', desc: 'Gagner 4 mains de blackjack', key: 'bjwins', goal: 4 },
+  { id: 'a_plinko', title: 'Boules de Noël', desc: 'Lâcher 40 billes au Plinko', key: 'plinko', goal: 40 },
+  { id: 'a_hilo', title: 'Flair de renne', desc: 'Réussir 12 prédictions au Hilo', key: 'hilo', goal: 12 },
+  { id: 'a_race', title: 'Course de rennes', desc: 'Parier sur 6 courses de chevaux', key: 'races', goal: 6 },
+  { id: 'a_tir', title: 'Tir aux boules de neige', desc: 'Toucher 15 cibles au Tir de précision', key: 'tirhits', goal: 15 },
+  { id: 'a_coffre', title: 'Coffre à jouets', desc: 'Ouvrir 2 coffres-forts', key: 'coffre', goal: 2 },
+  { id: 'a_taquin', title: 'Puzzle sous le sapin', desc: 'Résoudre 2 taquins', key: 'taquin', goal: 2 },
+  { id: 'a_sled', title: 'Champion de luge', desc: 'Tenir 30 secondes sur la piste de La Descente', key: 'sled30', goal: 1 },
+  { id: 'a_sled2', title: 'Slalom des sapins', desc: 'Encaisser 3 descentes à 2× ou plus', key: 'sled2', goal: 3 }
+];
+const ADVENT_BASE = 1500, ADVENT_XP = 300;
+const THEMES = [{ id: 'tapis', price: 0 }, { id: 'or_massif', price: null, pass: true }, { id: 'banquise', price: null, pass: true }, { id: 'magma', price: null, pass: true }, { id: 'feerie', price: null, pass: true }, { id: 'vert', price: 0 }, { id: 'velours', price: 20000 }, { id: 'minuit', price: 20000 }, { id: 'ebene', price: 300000 }, { id: 'neon', price: 2000000 }];
 const SAB_PRICES = { halve: 100000, clicker: 125000, noboost: 150000 };
 const MALUS_MS = 5 * 60 * 1000, MALUS_MAX_MS = 15 * 60 * 1000, MALUS_MAX_GAMES = 6;
 
-module.exports = { calc, SHOP, PLINKO_TABLES, ALL_GAMES, SLOT_STRIP, SLOT_PAY, SLOT_CHERRY2, SLOT_LINES, WHEEL_RISKS, SCRATCH_TIERS, CLICK_BASE, GROWTH, UPGRADES, BOOSTS, BOOST_MS, BOOST_MAX_MS, GAME_BONUS_SHARE, OFFLINE_CAP_S, OFFLINE_RATE, GOALS, DAILY_COUNT, DAILY_POOL, DAILY_BONUS_S, THEMES, SAB_PRICES, MALUS_MS, MALUS_MAX_MS, MALUS_MAX_GAMES };
+module.exports = { calc, SHOP, PLINKO_TABLES, ALL_GAMES, SLOT_STRIP, SLOT_PAY, SLOT_CHERRY2, SLOT_LINES, WHEEL_RISKS, SCRATCH_TIERS, CLICK_BASE, GROWTH, UPGRADES, BOOSTS, BOOST_MS, BOOST_MAX_MS, GAME_BONUS_SHARE, OFFLINE_CAP_S, OFFLINE_RATE, GOALS, DAILY_COUNT, DAILY_POOL, DAILY_BONUS_S, THEMES, ADVENT_POOL, ADVENT_BASE, ADVENT_XP, SAB_PRICES, MALUS_MS, MALUS_MAX_MS, MALUS_MAX_GAMES };
