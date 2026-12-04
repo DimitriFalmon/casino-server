@@ -637,18 +637,28 @@ const SEASON_FILE = path.join(__dirname, 'season.json');
 let metaCol = null;      // collection MongoDB « meta » si configurée
 let season = null;       // { num, startAt, endAt }
 let hall = [];           // Panthéon : une entrée par saison terminée
+let flags = {};          // opérations faites une seule fois (ex. relance de la saison de Noël)
 
-function seasonEnd(startAt) { // un mois plus tard, à minuit heure de Paris
+function parisMidnight(day) { // 'AAAA-MM-JJ' -> minuit, heure de Paris
+  const [y, m, d] = day.split('-').map(Number), guess = Date.UTC(y, m - 1, d);
+  return guess - parisOffsetMs(new Date(guess));
+}
+function seasonEnd(startAt, num) { // un mois plus tard, à minuit heure de Paris (ou la date de fin fixée dans saisons.js)
   if (process.env.SEASON_TEST_MS) return startAt + Number(process.env.SEASON_TEST_MS); // pour les tests uniquement
+  const until = num && Seasons.seasonConfig(num).until;
+  if (until && parisMidnight(until) > startAt + 3600000) return parisMidnight(until);
   const l = new Date(startAt + parisOffsetMs(new Date(startAt)));
   const guess = Date.UTC(l.getUTCFullYear(), l.getUTCMonth() + 1, Math.min(l.getUTCDate(), 28));
   return guess - parisOffsetMs(new Date(guess));
 }
 function publicSeason() {
-  return season && { num: season.num, startAt: season.startAt, endAt: season.endAt, config: Seasons.seasonConfig(season.num), hall: hall.slice(0, 12), serverNow: Date.now() };
+  if (!season) return null;
+  const nx = Seasons.seasonConfig(season.num + 1);
+  return { num: season.num, startAt: season.startAt, endAt: season.endAt, config: Seasons.seasonConfig(season.num), hall: hall.slice(0, 12), serverNow: Date.now(),
+    next: { num: season.num + 1, name: nx.name, layout: nx.layout || '' }, relaunch: !!season.relaunch };
 }
 async function saveMeta() {
-  const doc = { _id: 'season', season, hall };
+  const doc = { _id: 'season', season, hall, flags };
   if (metaCol) await metaCol.replaceOne({ _id: 'season' }, doc, { upsert: true });
   else fs.writeFileSync(SEASON_FILE, JSON.stringify(doc));
 }
@@ -662,12 +672,12 @@ function addHeritage(a, tag, label, num, id) {
   if (!a.heritage.some(h => h.id === id)) a.heritage.push({ id, tag, label, season: num, at: Date.now() });
 }
 /* Clôture une saison (ou la bêta, num = 0) : classement, titres, remise à zéro */
-async function closeSeason(num, name) {
+async function closeSeason(num, name, quiet) { // quiet : remise à zéro seule, sans titres ni Panthéon
   const all = await allAccounts();
   const players = all.filter(a => a.state && (num === 0 || Number(a.state.season) === num) && (Number(a.state.gamesPlayed) > 0 || Number(a.state.totalClicks) > 0));
   const ranked = players.slice().sort((x, y) => (Number(y.state.balance) || 0) - (Number(x.state.balance) || 0));
   const short = num === 0 ? 'BÊTA' : `S${num}`, long = num === 0 ? 'de la bêta' : `de la saison ${num}`;
-  ranked.forEach((a, i) => {
+  if (!quiet) ranked.forEach((a, i) => {
     if (num === 0) addHeritage(a, 'PIONNIER BÊTA', 'Pionnier de la bêta', 0, 'beta');
     else addHeritage(a, `JOUEUR ${short}`, `Joueur ${long}`, num, `s${num}-joueur`);
     if (i === 0) addHeritage(a, `CHAMPION ${short}`, `Champion ${long}`, num, `s${num}-champion`);
@@ -678,7 +688,7 @@ async function closeSeason(num, name) {
     else if (num > 0 && lvl >= Seasons.PRESTIGE_LEVEL) addHeritage(a, `PRESTIGE ${short}`, `Piste Prestige ${long}`, num, `s${num}-prestige`);
   });
   if (num === 0) all.forEach(a => addHeritage(a, 'PIONNIER BÊTA', 'Pionnier de la bêta', 0, 'beta')); // tous les comptes de la bêta
-  hall.unshift({ num, name, endedAt: Date.now(), players: players.length,
+  if (!quiet) hall.unshift({ num, name, endedAt: Date.now(), players: players.length,
     top: ranked.slice(0, 10).map(a => ({ username: a.username, balance: Math.round((Number(a.state.balance) || 0) * 100) / 100, level: levelOf(a.state) })) });
   hall.length = Math.min(hall.length, 36);
   const next = num + 1;
@@ -690,18 +700,27 @@ async function closeSeason(num, name) {
 }
 async function initSeasons() {
   try {
-    if (mongoDb) { metaCol = mongoDb.collection('meta'); const doc = await metaCol.findOne({ _id: 'season' }); if (doc) { season = doc.season; hall = doc.hall || []; } }
-    else { const doc = JSON.parse(fs.readFileSync(SEASON_FILE, 'utf8')); season = doc.season; hall = doc.hall || []; }
+    if (mongoDb) { metaCol = mongoDb.collection('meta'); const doc = await metaCol.findOne({ _id: 'season' }); if (doc) { season = doc.season; hall = doc.hall || []; flags = doc.flags || {}; } }
+    else { const doc = JSON.parse(fs.readFileSync(SEASON_FILE, 'utf8')); season = doc.season; hall = doc.hall || []; flags = doc.flags || {}; }
   } catch {}
   if (!season) { // première mise en ligne des saisons : la bêta se termine, la saison 1 commence
     const next = await closeSeason(0, 'Bêta');
     const now = Date.now();
-    season = { num: next, startAt: now, endAt: seasonEnd(now) };
+    season = { num: next, startAt: now, endAt: seasonEnd(now, next) };
     await saveMeta();
     console.log(`Saison ${season.num} lancée : fin le ${new Date(season.endAt).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}`);
   }
+  if (!flags.noelRelaunch && season && season.num === 2 && Seasons.seasonConfig(2).layout === 'noel') {
+    // Relance de la saison de Noël : retour à la saison 1 pendant une heure, puis lancement automatique
+    // (les résultats de la vraie saison 1, déjà au Panthéon, ne sont pas touchés)
+    const now = Date.now();
+    season = { num: 1, startAt: now, endAt: now + 3600000, relaunch: true };
+    flags.noelRelaunch = now;
+    await saveMeta();
+    console.log(`Saison de Noël relancée : lancement le ${new Date(season.endAt).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' })}`);
+  }
   await migratePass();
-  setInterval(checkSeason, process.env.SEASON_TEST_MS ? 2000 : 30000);
+  setInterval(checkSeason, 2000); // vérification légère : le changement de saison tombe à la seconde près
   io.emit('season_info', publicSeason());
 }
 /* Nouvelle version du pass : remise à zéro du pass de tous les comptes, une seule fois */
@@ -718,8 +737,8 @@ async function checkSeason() {
   rolling = true;
   try {
     const ended = season, cfg = Seasons.seasonConfig(ended.num);
-    const next = await closeSeason(ended.num, cfg.name);
-    season = { num: next, startAt: ended.endAt, endAt: seasonEnd(Math.max(ended.endAt, Date.now())) };
+    const next = await closeSeason(ended.num, cfg.name, !!ended.relaunch);
+    season = { num: next, startAt: ended.endAt, endAt: seasonEnd(Math.max(ended.endAt, Date.now()), next) };
     await saveMeta();
     console.log(`Saison ${ended.num} terminée, saison ${season.num} lancée`);
     io.emit('season_changed', publicSeason());
@@ -772,6 +791,7 @@ function livePlayers() {
     if (priv.bj) act.push({ g: 'blackjack', amount: priv.bj.bet });
     if (priv.scratch) act.push({ g: 'grattage', amount: priv.scratch.bet });
     if (priv.tir) act.push({ g: 'tir' });
+    if (priv.luge) act.push({ g: 'descente', amount: priv.luge.bet, since: priv.luge.at });
     const ar = st.arcade || {};
     if (ar.coffre && ar.coffre.live) act.push({ g: 'coffre', tries: ar.coffre.live.rows.length });
     if (ar.taquin && ar.taquin.live) act.push({ g: 'taquin', moves: ar.taquin.live.moves });
