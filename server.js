@@ -558,7 +558,7 @@ function changed(a, ev, sendState) {
   Eco.touch(a.state);
   persist(a);
   for (const e of ev || []) if (e.type === 'game') Stats.game(a, e.game, e.bet, e.payout);
-  for (const e of (a.invisible ? [] : ev) || []) { // un administrateur invisible n'apparaît ni dans l'activité ni dans les gains
+  for (const e of (a.invisible || Admin.isAdmin(a) ? [] : ev) || []) { // les administrateurs n'apparaissent ni dans l'activité ni dans les gains
     if (e.type === 'bet') io.emit('live_bet', { username: a.username, game: e.game, amount: e.amount });
     if (e.type === 'win') {
       hourWins.push({ username: a.username, game: e.game, amount: e.amount, mult: e.mult, at: Date.now() });
@@ -655,7 +655,9 @@ function seasonEnd(startAt, num) { // un mois plus tard, à minuit heure de Pari
 function publicSeason() {
   if (!season) return null;
   const nx = Seasons.seasonConfig(season.num + 1);
-  return { num: season.num, startAt: season.startAt, endAt: season.endAt, config: Seasons.seasonConfig(season.num), hall: hall.slice(0, 12), serverNow: Date.now(),
+  const admins = new Set(String(process.env.ADMIN_USERS || '').split(',').map(s => lower(s.trim())).filter(Boolean));
+  const pubHall = hall.slice(0, 12).map(h => ({ ...h, top: (h.top || []).filter(t => !admins.has(lower(t.username))) })); // Panthéon sans les administrateurs
+  return { num: season.num, startAt: season.startAt, endAt: season.endAt, config: Seasons.seasonConfig(season.num), hall: pubHall, serverNow: Date.now(),
     next: { num: season.num + 1, name: nx.name, layout: nx.layout || '' }, relaunch: !!season.relaunch };
 }
 async function saveMeta() {
@@ -675,7 +677,7 @@ function addHeritage(a, tag, label, num, id) {
 /* Clôture une saison (ou la bêta, num = 0) : classement, titres, remise à zéro */
 async function closeSeason(num, name, quiet) { // quiet : remise à zéro seule, sans titres ni Panthéon
   const all = await allAccounts();
-  const players = all.filter(a => a.state && (num === 0 || Number(a.state.season) === num) && (Number(a.state.gamesPlayed) > 0 || Number(a.state.totalClicks) > 0));
+  const players = all.filter(a => a.state && !Admin.isAdmin(a) && (num === 0 || Number(a.state.season) === num) && (Number(a.state.gamesPlayed) > 0 || Number(a.state.totalClicks) > 0)); // les administrateurs sont hors classement
   const fortune = a => (Number(a.state.balance) || 0) + Eco.bankTotal(a.state); // le coffre de la banque compte dans la fortune
   const ranked = players.slice().sort((x, y) => fortune(y) - fortune(x));
   const short = num === 0 ? 'BÊTA' : `S${num}`, long = num === 0 ? 'de la bêta' : `de la saison ${num}`;
@@ -831,6 +833,7 @@ const Admin = require('./admin')({
   endSeasonNow: async () => { if (!season) throw new Error('Aucune saison en cours.'); season.endAt = Date.now(); await checkSeason(); }
 });
 const Factions = require('./factions')({
+  isAdmin: a => Admin.isAdmin(a),
   io, getAccount, persist, ensureState, changed, Eco,
   metaCol: () => metaCol, seasonNum: () => (season ? season.num : 0),
   isOnline: key => Object.values(users).some(u => u.key === key)
