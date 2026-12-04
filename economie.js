@@ -64,7 +64,7 @@ function newState(startBalance) {
     clicker: { up: {}, bought: 0, boosts: 0, clickEarned: 0, autoEarned: 0 },
     c, seen: {}, loto: {}, plinkoBig: [], fast: false,
     boost: null, malus: {}, goals: {}, daily: { day: '', ids: [], prog: {}, claimed: {} }, theme: 'tapis', lastSeen: Date.now(),
-    arcade: null, advent: null, hiloCard: { r: rint(13) + 1, s: SUITS[rint(4)] }
+    arcade: null, advent: null, bank: [], hiloCard: { r: rint(13) + 1, s: SUITS[rint(4)] }
   };
 }
 /* Remet en forme une progression enregistrée (les anciennes venaient du navigateur) */
@@ -114,6 +114,8 @@ function normalize(raw, startBalance) {
       s.arcade[id] = { runs: Math.min(ARCADE_RUNS, Math.floor(num(o.runs))), best: Math.floor(num(o.best)), live: null }; // une partie de logique non terminée est abandonnée
     }
   }
+  s.bank = (Array.isArray(raw.bank) ? raw.bank : []).filter(b => b && typeof b.id === 'string' && num(b.amount) > 0 && num(b.at) > 0)
+    .slice(0, BANK.slots).map(b => ({ id: b.id.slice(0, 16), amount: r2(num(b.amount)), at: num(b.at), rate: Math.min(0.05, num(b.rate) || BANK.rate) }));
   const av = obj(raw.advent);
   s.advent = typeof av.day === 'string' ? { day: av.day, prog: num(av.prog), done: {}, streak: Math.floor(num(av.streak)), last: typeof av.last === 'string' ? av.last : '' } : null;
   if (s.advent) Object.keys(obj(av.done)).forEach(k => { if (/^\d{4}-\d{2}-\d{2}$/.test(k)) s.advent.done[k] = true; });
@@ -895,6 +897,37 @@ function lugeEnd(st, priv, d, ev, now = Date.now()) {
   return { crashed, mult: crashed ? 0 : m, reached: Luge.multAt(ticks), secs: Math.round(ticks / Luge.HZ * 10) / 10, got, bet: run.bet, desync: sim.crashed && !d.crashed };
 }
 
+/* =====================================================================
+   BANQUE : coffre-fort à intérêts
+   Chaque dépôt est bloqué 24 h, puis rapporte son taux par journée
+   complète passée au coffre (7 journées au plus). Le taux est fixé au
+   moment du dépôt ; les factions à palier élevé donnent un bonus.
+   ===================================================================== */
+const BANK = { rate: 0.02, lockMs: 24 * 3600 * 1000, maxDays: 7, min: 100, slots: 5 };
+const bankDays = (b, now = Date.now()) => Math.min(BANK.maxDays, Math.floor((now - b.at) / BANK.lockMs));
+const bankValue = (b, now) => r2(b.amount * Math.pow(1 + b.rate, bankDays(b, now)));
+const bankTotal = st => r2((st.bank || []).reduce((t, b) => t + b.amount, 0));
+function bankDeposit(st, priv, d) {
+  st.bank = st.bank || [];
+  if (st.bank.length >= BANK.slots) fail(`${BANK.slots} dépôts au maximum : récupérez-en un d’abord.`);
+  const amount = readBet(st, d.amount, BANK.min);
+  debit(st, amount);
+  const rate = Math.round((BANK.rate + Math.min(0.015, num(priv.bankBonus))) * 10000) / 10000;
+  const b = { id: crypto.randomBytes(5).toString('hex'), amount, at: Date.now(), rate };
+  st.bank.push(b);
+  return { deposit: b };
+}
+function bankWithdraw(st, priv, d, ev, now = Date.now()) {
+  st.bank = st.bank || [];
+  const b = st.bank.find(x => x.id === d.id) || fail('Ce dépôt n’existe plus.');
+  const left = b.at + BANK.lockMs - now;
+  if (left > 0) { const h = Math.floor(left / 3600000), m = Math.floor((left % 3600000) / 60000); fail(`Ce dépôt est verrouillé encore ${h ? `${h} h ${String(m).padStart(2, '0')}` : m ? `${m} min` : 'moins d’une minute'}.`); }
+  const got = bankValue(b, now);
+  st.bank = st.bank.filter(x => x !== b);
+  credit(st, got);
+  return { got, interest: r2(got - b.amount), days: bankDays(b, now) };
+}
+
 /* Table des actions que le site peut demander : nom -> fonction(st, priv, data, ev) */
 const ACTIONS = {
   coin_play: coinPlay, plinko_drop: plinkoDrop, slots_spin: slotsSpin, wheel_spin: wheelSpin,
@@ -911,11 +944,12 @@ const ACTIONS = {
   taquin_start: taquinStart, taquin_move: taquinMove, taquin_giveup: taquinGiveUp,
   descente_start: lugeStart, descente_end: lugeEnd,
   advent_claim: adventClaim,
+  bank_deposit: bankDeposit, bank_withdraw: bankWithdraw,
   sync: () => ({}) // renvoie simplement la progression à jour
 };
 
 module.exports = {
   Fail, fail, r2, ACTIONS, setSeasonSource, newState, normalize, snapshot, touch, ensureDay, arcadeRec,
   settle, credit, debit, readBet, bump, xpAdd, XP_TICKET, counts, accrue, offline, resolveActive,
-  receiveSabotage, applyCosmetics, boostActive, malusOn, levelOf, parisDay
+  receiveSabotage, applyCosmetics, boostActive, malusOn, levelOf, parisDay, bankTotal, BANK
 };
