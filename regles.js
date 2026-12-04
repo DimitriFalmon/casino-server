@@ -46,8 +46,8 @@ const UPGRADES = [
 const BOOSTS = [
   { mult: 2, price: 5000 },
   { mult: 5, price: 40000 },
-  { mult: 10, price: 150000 },
-  { mult: 50, price: 2500000 }
+  { mult: 10, price: 500000 },
+  { mult: 50, price: 10000000 }
 ];
 const BOOST_MS = 5 * 60 * 1000, BOOST_MAX_MS = 30 * 60 * 1000;
 const GAME_BONUS_SHARE = 0.5; // bonus de jeux maximal par boost : la moitié de son prix
