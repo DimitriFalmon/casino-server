@@ -272,6 +272,7 @@ module.exports = function setupFactions(ctx) {
       if (!a) return ack({ ok: false, code: 'auth', msg: 'Connectez-vous d’abord.' });
       const op = data && data.op;
       if (!OPS[op]) return ack({ ok: false, msg: 'Action inconnue.' });
+      if (['create', 'answer', 'deposit'].includes(op) && ctx.isAdmin && ctx.isAdmin(a)) return ack({ ok: false, msg: 'Les administrateurs ne participent pas aux factions : ils restent hors classement.' });
       if (op !== 'get' && op !== 'view' && Date.now() - last < 400) return ack({ ok: false, msg: 'Doucement : une action à la fois.' });
       last = Date.now();
       try {
