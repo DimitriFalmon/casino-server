@@ -1,0 +1,101 @@
+/* ===================================================================
+   LA DESCENTE : simulation de la piste de luge
+   Le même code tourne sur le site (pour jouer) et sur le serveur (pour
+   vérifier la partie) : la piste vient d'une graine tirée par le serveur
+   et le site n'envoie que les coups de volant. Le serveur rejoue la
+   descente et décide seul s'il y a eu un choc.
+   Uniquement des opérations simples (+ - * /) : le résultat est
+   identique au bit près sur tous les navigateurs et sur Node.
+   =================================================================== */
+const Luge = (() => {
+  const HZ = 60;                       // pas de simulation : 60 par seconde
+  const EDGE = 0.9;                    // bords de la piste (de -0,9 à 0,9)
+  const ACC = 0.0042, DAMP = 0.86;     // direction : accélération et frottement
+  const HIT = 0.13;                    // distance de choc entre la luge et un sapin
+  const AHEAD = 110;                   // la piste est préparée 110 m devant la luge
+  const MAX_MULT = 50;                 // arrivée : ×50
+  const MAX_BET = 10000;
+
+  function rng(seed) { // mulberry32 : entiers uniquement
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  const speed = tick => Math.min(16 + 0.6 * (tick / HZ), 48);              // mètres par seconde
+  const multAt = tick => { const t = tick / HZ; return Math.min(MAX_MULT, Math.floor((0.5 + 0.04 * t + 0.0015 * t * t) * 100) / 100); };
+  let FINISH = 0; while (multAt(FINISH) < MAX_MULT) FINISH += HZ / 4;      // tick de l'arrivée (environ 2 min 45)
+  while (FINISH > 0 && multAt(FINISH - 1) >= MAX_MULT) FINISH--;
+
+  function create(seed) {
+    const r = rng(seed);
+    const s = { tick: 0, x: 0, vx: 0, z: 0, crashed: false, hitTree: null, rows: [], nextZ: 28, k: 0, c: 0 };
+    function spawn() {
+      while (s.nextZ < s.z + AHEAD) {
+        const d = Math.min(1, s.k / 80);                                  // difficulté de 0 à 1
+        const w = 0.62 - 0.34 * d;                                         // couloir toujours libre
+        const gap = 10 - 3.5 * d;                                            // mètres jusqu'à la rangée suivante
+        const secs = gap / speed(s.tick + (s.nextZ - s.z) / speed(s.tick) * HZ);
+        const shift = Math.min(0.55, 1.1 * secs);
+        s.c += (r() * 2 - 1) * shift;
+        const lo = -EDGE + w / 2, hi = EDGE - w / 2;
+        if (s.c < lo) s.c = lo; if (s.c > hi) s.c = hi;
+        const n = 3 + Math.floor(d * 4) + (r() < 0.4 ? 1 : 0), trees = [];
+        for (let i = 0; i < n; i++) {
+          for (let tries = 0; tries < 8; tries++) {
+            const x = (r() * 2 - 1) * 1.02;
+            const tz = s.nextZ + (r() * 2 - 1) * 1.5;
+            if (x > s.c - w / 2 - HIT && x < s.c + w / 2 + HIT) continue;  // jamais dans le couloir
+            trees.push({ x, z: tz, h: 0.8 + r() * 0.5 });
+            break;
+          }
+        }
+        s.rows.push({ z: s.nextZ, c: s.c, w, trees });
+        s.nextZ += gap; s.k++;
+      }
+    }
+    function step(input) { // input : -1 gauche, 0 tout droit, 1 droite
+      if (s.crashed) return;
+      s.vx = s.vx * DAMP + input * ACC;
+      s.x += s.vx;
+      if (s.x > EDGE) { s.x = EDGE; s.vx = 0; }
+      if (s.x < -EDGE) { s.x = -EDGE; s.vx = 0; }
+      const z0 = s.z;
+      s.z += speed(s.tick) / HZ;
+      s.tick++;
+      spawn();
+      for (const row of s.rows) {
+        if (row.z - 3 > s.z) break;
+        for (const t of row.trees) {
+          if (t.z > z0 && t.z <= s.z) {
+            const dx = s.x - t.x;
+            if (dx < HIT && dx > -HIT) { s.crashed = true; s.hitTree = t; return; }
+          }
+        }
+      }
+      while (s.rows.length && s.rows[0].z < s.z - 12) s.rows.shift();
+    }
+    spawn();
+    s.step = step;
+    return s;
+  }
+
+  /* Rejoue une descente : inputs = [[tick, -1|0|1], ...] triés par tick */
+  function replay(seed, inputs, ticks) {
+    const s = create(seed);
+    let i = 0, cur = 0;
+    const list = Array.isArray(inputs) ? inputs : [];
+    while (s.tick < ticks && !s.crashed) {
+      while (i < list.length && Array.isArray(list[i]) && Number(list[i][0]) <= s.tick) { const v = Number(list[i][1]); cur = v > 0 ? 1 : v < 0 ? -1 : 0; i++; }
+      s.step(cur);
+    }
+    return { crashed: s.crashed, tick: s.tick };
+  }
+
+  return { HZ, EDGE, HIT, MAX_MULT, MAX_BET, FINISH, speed, multAt, create, replay };
+})();
+if (typeof module !== 'undefined' && module.exports) module.exports = Luge;
