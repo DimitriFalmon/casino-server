@@ -6,7 +6,9 @@
    (avec le bon numéro de saison).
 
    Ce qu'une saison peut changer :
-   - name, tagline, emblem : nom, accroche et emblème (couronne, flocon, flamme, étoile, lune)
+   - name, tagline, emblem : nom, accroche et emblème (couronne, flocon, flamme, étoile, lune, sapin)
+   - layout: 'noel' : mise en page d'hiver (menu latéral, guirlande) ; fx: 'snow' : neige en fond
+   - advent: true : calendrier de l'Avent, un défi différent chaque jour
    - theme : couleurs du site (variables CSS) ; artFilter : teinte des illustrations
    - rules : règles et bonus des jeux
        startBalance  solde de départ
@@ -71,28 +73,38 @@ const SEASONS = [
     })
   },
   {
-    name: 'Émeraude glacée',
-    tagline: 'L’hiver s’installe : le froid fait monter les mises.',
-    emblem: 'flocon',
-    theme: { '--brass': '#8FD8E8', '--brass-hi': '#BCEBF5', '--brass-ink': '#05222A', '--jade': '#4FE3B0', '--bg': '#06090D', '--felt': '#0B1117', '--panel': '#0F171E', '--panel-2': '#15202A', '--line': '#24323F', '--line-soft': '#1A2631' },
-    artFilter: 'hue-rotate(150deg) saturate(.85)',
+    name: 'Noël enchanté',
+    tagline: 'La neige tombe sur le club : un défi et un cadeau vous attendent chaque jour.',
+    emblem: 'sapin',
+    layout: 'noel',            // mise en page spéciale : menu latéral, guirlande, calendrier à l'accueil
+    fx: 'snow',                // fond animé : chute de neige
+    advent: true,              // calendrier de l'Avent : un défi par jour
+    theme: { '--brass': '#E9C46A', '--brass-hi': '#F4DDA0', '--brass-ink': '#2A1A04', '--jade': '#3FBF7F', '--red': '#E04848', '--bg': '#06100C', '--felt': '#0B1711', '--panel': '#0F1D16', '--panel-2': '#15281E', '--line': '#24402F', '--line-soft': '#1A3024', '--glow': '#0F2A1C', '--glow-a': 'rgba(217,74,74,.08)', '--glow-b': 'rgba(63,191,127,.06)' },
+    artFilter: 'none',
     rules: {
-      startBalance: 200,
-      xpGames: { 'Course': 2, 'Hilo': 1.5 },
-      gameBonus: { game: 'Mines', pct: 10, weekend: false },
+      startBalance: 250,
+      xpGames: { 'Descente': 2, 'Course': 1.5 },
+      gameBonus: { game: 'Descente', pct: 10, weekend: true },
       clickMult: 1.25,
       boostPrice: 0.9,
-      upgradePrice: 1.1
+      upgradePrice: 1
     },
-    seasonGames: [],
-    featured: 'course',
+    seasonGames: ['descente'],
+    featured: 'descente',
     shopTitles: [
-      { id: 's2_givre', name: 'Givre', desc: 'Sang-froid à toute épreuve.', price: 20000, tag: 'GIVRE' },
-      { id: 's2_blizzard', name: 'Blizzard', desc: 'Emporte tout sur son passage.', price: 600000, tag: 'BLIZZARD' }
+      { id: 's2_lutin', name: 'Lutin', desc: 'Toujours dans les bons coups.', price: 20000, tag: 'LUTIN' },
+      { id: 's2_renne', name: 'Renne en chef', desc: 'Il mène l’attelage.', price: 600000, tag: 'RENNE' }
     ],
     pass: buildPass({
-      free: { 5: { t: 'boost', mult: 2 }, 10: { t: 'coin', id: 'argent', label: 'Gemme saphir' }, 25: { t: 'title', tag: 'GLACIER', label: 'Titre « Glacier »' }, 35: { t: 'boost', mult: 10 } },
-      prestige: { 20: { t: 'theme', id: 'banquise', label: 'Thème « Banquise »' }, 30: { t: 'coin', id: 'onyx', label: 'Gemme d’onyx' }, 40: { t: 'boost', mult: 50 }, 50: { t: 'coin', id: 'emeraude', label: 'Gemme émeraude' } }
+      free: {
+        5: { t: 'boost', mult: 2 }, 10: { t: 'coin', id: 'argent', label: 'Gemme saphir' }, 15: { t: 'boost', mult: 5 },
+        25: { t: 'title', tag: 'FLOCON', label: 'Titre « Flocon »' }, 35: { t: 'boost', mult: 10 }, 50: { t: 'money', v: 300000 }
+      },
+      prestige: {
+        20: { t: 'theme', id: 'feerie', label: 'Thème « Féerie »' }, 25: { t: 'boost', mult: 5 },
+        30: { t: 'coin', id: 'onyx', label: 'Gemme d’onyx' }, 40: { t: 'boost', mult: 50 },
+        45: { t: 'title', tag: 'PÈRE NOËL', label: 'Titre « Père Noël »' }, 50: { t: 'coin', id: 'emeraude', label: 'Gemme émeraude' }
+      }
     })
   },
   {
@@ -119,6 +131,31 @@ const SEASONS = [
       free: { 5: { t: 'boost', mult: 2 }, 10: { t: 'coin', id: 'argent', label: 'Gemme saphir' }, 25: { t: 'title', tag: 'ARDENT', label: 'Titre « Ardent »' }, 35: { t: 'boost', mult: 10 } },
       prestige: { 20: { t: 'theme', id: 'magma', label: 'Thème « Magma »' }, 30: { t: 'coin', id: 'onyx', label: 'Gemme d’onyx' }, 40: { t: 'boost', mult: 50 }, 50: { t: 'coin', id: 'emeraude', label: 'Gemme émeraude' } }
     })
+  },
+  {
+    name: 'Émeraude glacée',
+    tagline: 'L’hiver s’installe : le froid fait monter les mises.',
+    emblem: 'flocon',
+    theme: { '--brass': '#8FD8E8', '--brass-hi': '#BCEBF5', '--brass-ink': '#05222A', '--jade': '#4FE3B0', '--bg': '#06090D', '--felt': '#0B1117', '--panel': '#0F171E', '--panel-2': '#15202A', '--line': '#24323F', '--line-soft': '#1A2631' },
+    artFilter: 'hue-rotate(150deg) saturate(.85)',
+    rules: {
+      startBalance: 200,
+      xpGames: { 'Course': 2, 'Hilo': 1.5 },
+      gameBonus: { game: 'Mines', pct: 10, weekend: false },
+      clickMult: 1.25,
+      boostPrice: 0.9,
+      upgradePrice: 1.1
+    },
+    seasonGames: [],
+    featured: 'course',
+    shopTitles: [
+      { id: 's2_givre', name: 'Givre', desc: 'Sang-froid à toute épreuve.', price: 20000, tag: 'GIVRE' },
+      { id: 's2_blizzard', name: 'Blizzard', desc: 'Emporte tout sur son passage.', price: 600000, tag: 'BLIZZARD' }
+    ],
+    pass: buildPass({
+      free: { 5: { t: 'boost', mult: 2 }, 10: { t: 'coin', id: 'argent', label: 'Gemme saphir' }, 25: { t: 'title', tag: 'GLACIER', label: 'Titre « Glacier »' }, 35: { t: 'boost', mult: 10 } },
+      prestige: { 20: { t: 'theme', id: 'banquise', label: 'Thème « Banquise »' }, 30: { t: 'coin', id: 'onyx', label: 'Gemme d’onyx' }, 40: { t: 'boost', mult: 50 }, 50: { t: 'coin', id: 'emeraude', label: 'Gemme émeraude' } }
+    })
   }
 ];
 
@@ -138,7 +175,7 @@ const levelFromXp = xp => { let L = 1; while (L < MAX_LEVEL && xp >= xpForLevel(
    (XP, paliers récupérés, boosts en réserve, gemmes, thèmes et titres du pass).
    L'argent déjà reçu reste acquis. Même valeur que PASS_VERSION dans index.html. */
 const PASS_VERSION = 2;
-const PASS_THEMES = ['or_massif', 'banquise', 'magma'];
+const PASS_THEMES = ['or_massif', 'banquise', 'magma', 'feerie'];
 function resetPassState(st) {
   if (!st || typeof st !== 'object') return st;
   const titles = Array.isArray(st.passTitles) ? st.passTitles : [];
