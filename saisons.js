@@ -76,6 +76,7 @@ const SEASONS = [
     name: 'Noël enchanté',
     tagline: 'La neige tombe sur le club : un défi et un cadeau vous attendent chaque jour.',
     emblem: 'sapin',
+    until: '2027-01-01',       // fin fixe : le 1er janvier à minuit (heure de Paris)
     layout: 'noel',            // mise en page spéciale : menu latéral, guirlande, calendrier à l'accueil
     fx: 'snow',                // fond animé : chute de neige
     advent: true,              // calendrier de l'Avent : un défi par jour
