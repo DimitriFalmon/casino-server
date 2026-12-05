@@ -136,7 +136,7 @@ const clickValue = st => r2(R.CLICK_BASE + R.UPGRADES.filter(u => u.kind === 'cl
 const autoRate = st => Math.round(R.UPGRADES.filter(u => u.kind === 'auto').reduce((s, u) => s + u.value * level(st, u.id), 0) * 100) / 100;
 const boostActive = (st, now = Date.now()) => !!(st.boost && st.boost.until > now);
 const malusOn = (st, id, now = Date.now()) => { const m = st.malus && st.malus[id]; if (!m) return false; return id === 'halve' ? m.games > 0 : m.until > now; };
-const clickerFactor = st => (malusOn(st, 'clicker') ? 0.5 : 1);
+const clickerFactor = st => R.INCOME * (malusOn(st, 'clicker') ? 0.5 : 1);
 const boostMult = st => (boostActive(st) && !malusOn(st, 'noboost') ? st.boost.mult : 1);
 const seasonPrice = (kind, base) => r2(base * (rules()[kind] || 1));
 const shopAll = () => [...((seasonCfg() && seasonCfg().shopTitles) || []), ...R.SHOP];
@@ -601,7 +601,7 @@ function offline(st, priv, now = Date.now()) {
   if (!last || now <= last) return 0;
   const secs = Math.min((now - last) / 1000, R.OFFLINE_CAP_S);
   if (secs < 60) return 0;
-  const gain = Math.floor(autoRate(st) * secs * R.OFFLINE_RATE * 100) / 100;
+  const gain = Math.floor(autoRate(st) * R.INCOME * secs * R.OFFLINE_RATE * 100) / 100;
   if (gain > 0) { st.clicker.autoEarned = r2(st.clicker.autoEarned + gain); credit(st, gain); }
   return gain;
 }
@@ -650,7 +650,7 @@ function boostUse(st, priv, d, ev, now = Date.now()) {
    OBJECTIFS, PASS, BOUTIQUE
    ===================================================================== */
 const dailyItems = st => st.daily.ids.map(id => R.DAILY_POOL.find(d => d.id === id)).filter(Boolean);
-const dailyReward = (st, g) => r2(g.reward + Math.round(autoRate(st) * R.DAILY_BONUS_S));
+const dailyReward = (st, g) => r2(g.reward + Math.round(autoRate(st) * R.INCOME * R.DAILY_BONUS_S));
 function goalClaim(st, priv, d) {
   const g = R.GOALS.find(x => x.id === d.id) || fail('Objectif inconnu.');
   if (st.goals[g.id]) fail('Déjà récupéré.');
@@ -753,7 +753,7 @@ function arcadeRec(st) {
   return st.arcade;
 }
 const arcadeG = (st, id) => arcadeRec(st)[id];
-const logicBase = id => 1500 + (dayHash(id + ':' + parisDay()) % 16) * 100;
+const logicBase = id => 750 + (dayHash(id + ':' + parisDay()) % 16) * 50;
 const tirValue = () => 25 + (dayHash('tir:' + parisDay()) % 16) * 5;
 const arcadeGain = (st, gain, xp) => { if (gain > 0) { credit(st, gain); arcadeRec(st).earned = r2((arcadeRec(st).earned || 0) + gain); } xpAdd(st, xp); };
 
@@ -773,7 +773,7 @@ function tirEnd(st, priv, d) {
   const elapsed = Date.now() - run.at;
   const hits = Math.min(bulls.length, TIR_MAX_HITS, Math.floor(elapsed / TIR_MIN_MS));
   let earned = 0;
-  for (let n = 1; n <= hits; n++) earned = r2(earned + r2(r2(run.value * Math.pow(1.2, n - 1)) * (bulls[n - 1] ? 1.5 : 1)));
+  for (let n = 1; n <= hits; n++) earned = r2(earned + r2(r2(run.value * Math.pow(1.12, n - 1)) * (bulls[n - 1] ? 1.5 : 1)));
   const g = arcadeG(st, 'tir'), record = hits > g.best;
   g.best = Math.max(g.best, hits);
   if (run.paid) arcadeGain(st, earned, hits * 3); else earned = 0;
@@ -903,7 +903,7 @@ function lugeEnd(st, priv, d, ev, now = Date.now()) {
    complète passée au coffre (7 journées au plus). Le taux est fixé au
    moment du dépôt ; les factions à palier élevé donnent un bonus.
    ===================================================================== */
-const BANK = { rate: 0.02, lockMs: 24 * 3600 * 1000, maxDays: 7, min: 100, slots: 5 };
+const BANK = { rate: 0.01, lockMs: 24 * 3600 * 1000, maxDays: 7, min: 100, slots: 5 };
 const bankDays = (b, now = Date.now()) => Math.min(BANK.maxDays, Math.floor((now - b.at) / BANK.lockMs));
 const bankValue = (b, now) => r2(b.amount * Math.pow(1 + b.rate, bankDays(b, now)));
 const bankTotal = st => r2((st.bank || []).reduce((t, b) => t + b.amount, 0));
