@@ -90,7 +90,7 @@ const SEASONS = [
       boostPrice: 0.9,
       upgradePrice: 1
     },
-    seasonGames: ['descente'],
+    seasonGames: ['descente', 'hotte', 'lac', 'neige'],
     featured: 'descente',
     shopTitles: [
       { id: 's2_lutin', name: 'Lutin', desc: 'Toujours dans les bons coups.', price: 20000, tag: 'LUTIN' },
