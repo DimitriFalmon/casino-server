@@ -809,6 +809,9 @@ function livePlayers() {
     if (priv.scratch) act.push({ g: 'grattage', amount: priv.scratch.bet });
     if (priv.tir) act.push({ g: 'tir' });
     if (priv.luge) act.push({ g: 'descente', amount: priv.luge.bet, since: priv.luge.at });
+    if (priv.hotte) act.push({ g: 'hotte', amount: priv.hotte.bet, k: priv.hotte.k });
+    if (priv.lac) act.push({ g: 'lac', amount: priv.lac.bet, k: priv.lac.k });
+    if (priv.neige) act.push({ g: 'neige', amount: priv.neige.bet, since: priv.neige.at });
     const ar = st.arcade || {};
     if (ar.coffre && ar.coffre.live) act.push({ g: 'coffre', tries: ar.coffre.live.rows.length });
     if (ar.taquin && ar.taquin.live) act.push({ g: 'taquin', moves: ar.taquin.live.moves });
