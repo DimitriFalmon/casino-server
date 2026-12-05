@@ -169,7 +169,7 @@ function seasonConfig(n) {
 /* Niveaux : XP totale nécessaire pour atteindre le niveau L (même formule sur le site).
    Chaque niveau coûte plus cher que le précédent : 150 XP pour le niveau 2, puis 150 + 40k + 3k²
    (k = niveau actuel - 1). Total : 16 017 XP pour le niveau 20, 168 462 XP pour le niveau 50. */
-const xpForLevel = L => { if (L <= 1) return 0; const n = L - 1; return 150 * n + 20 * n * (n - 1) + (n - 1) * n * (2 * n - 1) / 2; };
+const xpForLevel = L => { if (L <= 1) return 0; const n = L - 1; return 5 * (150 * n + 20 * n * (n - 1) + (n - 1) * n * (2 * n - 1) / 2); }; // ×5 : niveaux plus longs à monter
 const levelFromXp = xp => { let L = 1; while (L < MAX_LEVEL && xp >= xpForLevel(L + 1)) L++; return L; };
 
 /* Version du pass : l'augmenter remet le pass de tous les joueurs à zéro
