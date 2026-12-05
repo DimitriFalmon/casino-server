@@ -41,7 +41,7 @@ const counts = bet => bet >= GOAL_MIN_BET;
 const COIN_PAYOUT = 1.95;
 const HOUSE = 0.97;
 const MAX_LEVEL = 50;
-const xpForLevel = L => { if (L <= 1) return 0; const n = L - 1; return 150 * n + 20 * n * (n - 1) + (n - 1) * n * (2 * n - 1) / 2; };
+const xpForLevel = L => { if (L <= 1) return 0; const n = L - 1; return 5 * (150 * n + 20 * n * (n - 1) + (n - 1) * n * (2 * n - 1) / 2); }; // ×5 : niveaux plus longs à monter
 const levelOf = xp => { let L = 1; while (L < MAX_LEVEL && xp >= xpForLevel(L + 1)) L++; return L; };
 const XP_WEIGHT = { 'Plinko': 0.3, 'Pile ou face': 0.5, 'Machine à sous': 0.6, 'Roue de la fortune': 0.7, 'Grattage': 0.8, 'Mines': 1, 'Hilo': 1, 'Duel': 1, 'Blackjack': 1.2, 'Aviateur': 1.5, 'Course': 1.5, 'Descente': 1.2 };
 const XP_DAILY_CAP = 4000, XP_OVER_CAP = 0.25, XP_DAILY_MAX = 6000, XP_GOAL = 250, XP_DAILY_GOAL = 400, XP_TICKET = 10;
@@ -115,7 +115,7 @@ function normalize(raw, startBalance) {
     }
   }
   s.bank = (Array.isArray(raw.bank) ? raw.bank : []).filter(b => b && typeof b.id === 'string' && num(b.amount) > 0 && num(b.at) > 0)
-    .slice(0, BANK.slots).map(b => ({ id: b.id.slice(0, 16), amount: r2(num(b.amount)), at: num(b.at), rate: Math.min(0.05, num(b.rate) || BANK.rate) }));
+    .slice(0, BANK.slots).map(b => ({ id: b.id.slice(0, 16), amount: r2(num(b.amount)), at: num(b.at), rate: Math.min(0.06, num(b.rate) || BANK.rate) }));
   const av = obj(raw.advent);
   s.advent = typeof av.day === 'string' ? { day: av.day, prog: num(av.prog), done: {}, streak: Math.floor(num(av.streak)), last: typeof av.last === 'string' ? av.last : '' } : null;
   if (s.advent) Object.keys(obj(av.done)).forEach(k => { if (/^\d{4}-\d{2}-\d{2}$/.test(k)) s.advent.done[k] = true; });
@@ -567,7 +567,7 @@ function clicks(st, priv, d, ev, now = Date.now()) {
   const n = Math.min(want, Math.floor(b.tokens));
   b.tokens -= n;
   if (!n) return { accepted: 0 };
-  const gain = r2(clickValue(st) * boostMult(st) * clickerFactor(st) * (rules().clickMult || 1));
+  const gain = clickValue(st) * boostMult(st) * clickerFactor(st) * (rules().clickMult || 1); // pas d'arrondi par clic
   const before = st.totalClicks;
   st.totalClicks += n;
   xpAdd(st, 2 * (Math.floor(st.totalClicks / 100) - Math.floor(before / 100)));
@@ -575,7 +575,7 @@ function clicks(st, priv, d, ev, now = Date.now()) {
   st.clicker.clickEarned = r2(st.clicker.clickEarned + total);
   credit(st, total);
   bump(st, 'clicks', n);
-  return { accepted: n, gain };
+  return { accepted: n, gain: Math.round(gain * 10000) / 10000 };
 }
 /* Revenus automatiques depuis le dernier calcul (joueur connecté) */
 function accrue(st, priv, now = Date.now()) {
@@ -753,8 +753,8 @@ function arcadeRec(st) {
   return st.arcade;
 }
 const arcadeG = (st, id) => arcadeRec(st)[id];
-const logicBase = id => 750 + (dayHash(id + ':' + parisDay()) % 16) * 50;
-const tirValue = () => 25 + (dayHash('tir:' + parisDay()) % 16) * 5;
+const logicBase = id => 150 + (dayHash(id + ':' + parisDay()) % 16) * 10;
+const tirValue = () => 5 + (dayHash('tir:' + parisDay()) % 16) * 1;
 const arcadeGain = (st, gain, xp) => { if (gain > 0) { credit(st, gain); arcadeRec(st).earned = r2((arcadeRec(st).earned || 0) + gain); } xpAdd(st, xp); };
 
 /* Tir : le score vient forcément du navigateur. Le serveur vérifie qu'il est
@@ -890,11 +890,11 @@ function lugeEnd(st, priv, d, ev, now = Date.now()) {
   const sim = Luge.replay(run.seed, inputs, check);
   const crashed = sim.crashed || !!d.crashed || elapsed > LUGE_TIMEOUT;
   if (sim.crashed) ticks = Math.min(ticks, sim.tick);
-  const m = crashed ? 0 : Luge.multAt(ticks);
+  const m = crashed ? 0 : Luge.total(ticks, sim.gifts); // temps tenu + cadeaux ramassés
   const got = settle(st, ev, 'Descente', run.bet, crashed ? 0 : r2(run.bet * m), m);
   if (!crashed && m >= 2) bump(st, 'sled2', 1);
   if (ticks >= 30 * Luge.HZ) bump(st, 'sled30', 1);
-  return { crashed, mult: crashed ? 0 : m, reached: Luge.multAt(ticks), secs: Math.round(ticks / Luge.HZ * 10) / 10, got, bet: run.bet, desync: sim.crashed && !d.crashed };
+  return { crashed, mult: crashed ? 0 : m, gifts: sim.gifts, reached: Luge.total(ticks, sim.gifts), secs: Math.round(ticks / Luge.HZ * 10) / 10, got, bet: run.bet, desync: sim.crashed && !d.crashed };
 }
 
 /* =====================================================================
@@ -903,7 +903,7 @@ function lugeEnd(st, priv, d, ev, now = Date.now()) {
    complète passée au coffre (7 journées au plus). Le taux est fixé au
    moment du dépôt ; les factions à palier élevé donnent un bonus.
    ===================================================================== */
-const BANK = { rate: 0.01, lockMs: 24 * 3600 * 1000, maxDays: 7, min: 100, slots: 5 };
+const BANK = { rate: 0.035, lockMs: 24 * 3600 * 1000, maxDays: 7, min: 100, slots: 5 };
 const bankDays = (b, now = Date.now()) => Math.min(BANK.maxDays, Math.floor((now - b.at) / BANK.lockMs));
 const bankValue = (b, now) => r2(b.amount * Math.pow(1 + b.rate, bankDays(b, now)));
 const bankTotal = st => r2((st.bank || []).reduce((t, b) => t + b.amount, 0));
