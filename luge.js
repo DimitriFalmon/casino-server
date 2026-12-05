@@ -10,7 +10,8 @@
 const Luge = (() => {
   const HZ = 60;                       // pas de simulation : 60 par seconde
   const EDGE = 0.9;                    // bords de la piste (de -0,9 à 0,9)
-  const ACC = 0.0042, DAMP = 0.86;     // direction : accélération et frottement
+  const TURN = 0.12, CENTER = 0.88;    // direction : vitesse de braquage, retour au centre quand on lâche
+  const LAT = 0.03, GRIP = 0.35;        // glisse : vitesse latérale maximale et adhérence des patins
   const HIT = 0.13;                    // distance de choc entre la luge et un sapin
   const AHEAD = 110;                   // la piste est préparée 110 m devant la luge
   const MAX_MULT = 50;                 // arrivée : ×50
@@ -27,13 +28,13 @@ const Luge = (() => {
     };
   }
   const speed = tick => Math.min(16 + 0.6 * (tick / HZ), 48);              // mètres par seconde
-  const multAt = tick => { const t = tick / HZ; return Math.min(MAX_MULT, Math.floor((0.5 + 0.04 * t + 0.0015 * t * t) * 100) / 100); };
-  let FINISH = 0; while (multAt(FINISH) < MAX_MULT) FINISH += HZ / 4;      // tick de l'arrivée (environ 2 min 45)
+  const multAt = tick => { const t = tick / HZ; return Math.min(MAX_MULT, Math.floor((0.4 + 0.035 * t + 0.0012 * t * t) * 100) / 100); };
+  let FINISH = 0; while (multAt(FINISH) < MAX_MULT) FINISH += HZ / 4;      // tick de l'arrivée (environ 3 min 10)
   while (FINISH > 0 && multAt(FINISH - 1) >= MAX_MULT) FINISH--;
 
   function create(seed) {
     const r = rng(seed);
-    const s = { tick: 0, x: 0, vx: 0, z: 0, crashed: false, hitTree: null, rows: [], nextZ: 28, k: 0, c: 0 };
+    const s = { tick: 0, x: 0, vx: 0, h: 0, z: 0, near: 0, crashed: false, hitTree: null, rows: [], nextZ: 28, k: 0, c: 0 };
     function spawn() {
       while (s.nextZ < s.z + AHEAD) {
         const d = Math.min(1, s.k / 80);                                  // difficulté de 0 à 1
@@ -60,10 +61,15 @@ const Luge = (() => {
     }
     function step(input) { // input : -1 gauche, 0 tout droit, 1 droite
       if (s.crashed) return;
-      s.vx = s.vx * DAMP + input * ACC;
+      // braquage progressif : on contre-braque deux fois plus vite, et la luge se redresse seule
+      if (input) { s.h += input * (input * s.h < 0 ? TURN * 2 : TURN); if (s.h > 1) s.h = 1; if (s.h < -1) s.h = -1; }
+      else s.h = s.h * CENTER;
+      // les patins ne suivent pas tout de suite : la luge glisse avant de mordre la neige
+      s.vx = s.vx * (1 - GRIP) + s.h * LAT * GRIP;
       s.x += s.vx;
-      if (s.x > EDGE) { s.x = EDGE; s.vx = 0; }
-      if (s.x < -EDGE) { s.x = -EDGE; s.vx = 0; }
+      // rebord de neige : on rebondit un peu au lieu de s'arrêter net
+      if (s.x > EDGE) { s.x = EDGE; s.vx = -s.vx * 0.35; s.h = s.h * 0.3; }
+      if (s.x < -EDGE) { s.x = -EDGE; s.vx = -s.vx * 0.35; s.h = s.h * 0.3; }
       const z0 = s.z;
       s.z += speed(s.tick) / HZ;
       s.tick++;
@@ -74,6 +80,7 @@ const Luge = (() => {
           if (t.z > z0 && t.z <= s.z) {
             const dx = s.x - t.x;
             if (dx < HIT && dx > -HIT) { s.crashed = true; s.hitTree = t; return; }
+            if (dx < HIT + 0.07 && dx > -HIT - 0.07) s.near++; // frôlé (pour l'affichage seulement)
           }
         }
       }
