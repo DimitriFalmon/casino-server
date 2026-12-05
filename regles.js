@@ -32,16 +32,16 @@ const SCRATCH_TIERS = [ // multiplicateur, probabilité : 95 % de taux de retour
 const CLICK_BASE = 0.1;
 const GROWTH = 1.18;
 const UPGRADES = [
-  { id: 'gants', kind: 'click', name: 'Gants de croupier', desc: '+0,025 $ par clic', value: 0.05, base: 60 },
-  { id: 'jetons', kind: 'click', name: 'Jetons gravés', desc: '+0,25 $ par clic', value: 0.5, base: 3000 },
-  { id: 'mallette', kind: 'click', name: 'Mallette de billets', desc: '+2,50 $ par clic', value: 5, base: 150000 },
-  { id: 'coffre', kind: 'click', name: 'Clé du coffre-fort', desc: '+25 $ par clic', value: 50, base: 7500000 },
-  { id: 'tirelire', kind: 'auto', name: 'Tirelire', desc: '+0,05 $ par seconde', value: 0.1, base: 150 },
-  { id: 'distrib', kind: 'auto', name: 'Distributeur de jetons', desc: '+0,50 $ par seconde', value: 1, base: 4000 },
-  { id: 'bandit', kind: 'auto', name: 'Bandit manchot', desc: '+4 $ par seconde', value: 8, base: 65000 },
-  { id: 'poker', kind: 'auto', name: 'Table de poker privée', desc: '+30 $ par seconde', value: 60, base: 1000000 },
-  { id: 'robot', kind: 'auto', name: 'Croupier robot', desc: '+200 $ par seconde', value: 400, base: 15000000 },
-  { id: 'yacht', kind: 'auto', name: 'Casino flottant', desc: '+1 500 $ par seconde', value: 3000, base: 225000000 }
+  { id: 'gants', kind: 'click', name: 'Gants de croupier', desc: '+0,005 $ par clic', value: 0.05, base: 60 },
+  { id: 'jetons', kind: 'click', name: 'Jetons gravés', desc: '+0,05 $ par clic', value: 0.5, base: 3000 },
+  { id: 'mallette', kind: 'click', name: 'Mallette de billets', desc: '+0,50 $ par clic', value: 5, base: 150000 },
+  { id: 'coffre', kind: 'click', name: 'Clé du coffre-fort', desc: '+5 $ par clic', value: 50, base: 7500000 },
+  { id: 'tirelire', kind: 'auto', name: 'Tirelire', desc: '+0,01 $ par seconde', value: 0.1, base: 150 },
+  { id: 'distrib', kind: 'auto', name: 'Distributeur de jetons', desc: '+0,10 $ par seconde', value: 1, base: 4000 },
+  { id: 'bandit', kind: 'auto', name: 'Bandit manchot', desc: '+0,80 $ par seconde', value: 8, base: 65000 },
+  { id: 'poker', kind: 'auto', name: 'Table de poker privée', desc: '+6 $ par seconde', value: 60, base: 1000000 },
+  { id: 'robot', kind: 'auto', name: 'Croupier robot', desc: '+40 $ par seconde', value: 400, base: 15000000 },
+  { id: 'yacht', kind: 'auto', name: 'Casino flottant', desc: '+300 $ par seconde', value: 3000, base: 225000000 }
 ];
 const BOOSTS = [
   { mult: 2, price: 5000 },
@@ -52,7 +52,7 @@ const BOOSTS = [
 const BOOST_MS = 5 * 60 * 1000, BOOST_MAX_MS = 30 * 60 * 1000;
 const GAME_BONUS_SHARE = 0.5; // bonus de jeux maximal par boost : la moitié de son prix
 const OFFLINE_CAP_S = 2 * 3600, OFFLINE_RATE = 0.5;
-const INCOME = 0.5; // rendement du clicker (clics et revenus automatiques) : les prix ne changent pas
+const INCOME = 0.1; // rendement du clicker (clics et revenus automatiques) : les prix ne changent pas
 const GOALS = [
   // ----- Clicker -----
   { id: 'c100', cat: 'clicker', title: 'Premiers pas', desc: 'Cliquer 100 fois', goal: 100, val: st => st.totalClicks, reward: 5 },
