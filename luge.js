@@ -16,6 +16,7 @@ const Luge = (() => {
   const AHEAD = 110;                   // la piste est préparée 110 m devant la luge
   const MAX_MULT = 50;                 // arrivée : ×50
   const MAX_BET = 10000;
+  const GIFT = 0.03, GIFT_R = 0.12;      // cadeau ramassé : +0,03 au multiplicateur
 
   function rng(seed) { // mulberry32 : entiers uniquement
     let a = seed >>> 0;
@@ -29,12 +30,13 @@ const Luge = (() => {
   }
   const speed = tick => Math.min(16 + 0.6 * (tick / HZ), 48);              // mètres par seconde
   const multAt = tick => { const t = tick / HZ; return Math.min(MAX_MULT, Math.floor((0.4 + 0.035 * t + 0.0012 * t * t) * 100) / 100); };
+  const total = (tick, gifts) => Math.min(MAX_MULT, Math.round((multAt(tick) + (gifts || 0) * GIFT) * 100) / 100);
   let FINISH = 0; while (multAt(FINISH) < MAX_MULT) FINISH += HZ / 4;      // tick de l'arrivée (environ 3 min 10)
   while (FINISH > 0 && multAt(FINISH - 1) >= MAX_MULT) FINISH--;
 
   function create(seed) {
-    const r = rng(seed);
-    const s = { tick: 0, x: 0, vx: 0, h: 0, z: 0, near: 0, crashed: false, hitTree: null, rows: [], nextZ: 28, k: 0, c: 0 };
+    const r = rng(seed), g = rng((seed ^ 0x5bd1e995) >>> 0); // deux tirages séparés : sapins et cadeaux
+    const s = { tick: 0, x: 0, vx: 0, h: 0, z: 0, near: 0, gifts: 0, crashed: false, hitTree: null, rows: [], nextZ: 28, k: 0, c: 0 };
     function spawn() {
       while (s.nextZ < s.z + AHEAD) {
         const d = Math.min(1, s.k / 80);                                  // difficulté de 0 à 1
@@ -55,7 +57,9 @@ const Luge = (() => {
             break;
           }
         }
-        s.rows.push({ z: s.nextZ, c: s.c, w, trees });
+        // un cadeau entre deux rangées, parfois loin du couloir sûr : à vous de juger s'il vaut le détour
+        const gift = g() < 0.3 ? { x: (g() * 2 - 1) * 0.82, z: s.nextZ + gap * 0.5, taken: false } : null;
+        s.rows.push({ z: s.nextZ, c: s.c, w, trees, gift });
         s.nextZ += gap; s.k++;
       }
     }
@@ -75,7 +79,7 @@ const Luge = (() => {
       s.tick++;
       spawn();
       for (const row of s.rows) {
-        if (row.z - 3 > s.z) break;
+        if (row.z - 3 > s.z && !(row.gift && row.gift.z - 3 <= s.z)) break;
         for (const t of row.trees) {
           if (t.z > z0 && t.z <= s.z) {
             const dx = s.x - t.x;
@@ -83,6 +87,8 @@ const Luge = (() => {
             if (dx < HIT + 0.07 && dx > -HIT - 0.07) s.near++; // frôlé (pour l'affichage seulement)
           }
         }
+        const gf = row.gift;
+        if (gf && !gf.taken && gf.z > z0 && gf.z <= s.z) { const dx = s.x - gf.x; if (dx < GIFT_R && dx > -GIFT_R) { gf.taken = true; s.gifts++; } }
       }
       while (s.rows.length && s.rows[0].z < s.z - 12) s.rows.shift();
     }
@@ -100,9 +106,9 @@ const Luge = (() => {
       while (i < list.length && Array.isArray(list[i]) && Number(list[i][0]) <= s.tick) { const v = Number(list[i][1]); cur = v > 0 ? 1 : v < 0 ? -1 : 0; i++; }
       s.step(cur);
     }
-    return { crashed: s.crashed, tick: s.tick };
+    return { crashed: s.crashed, tick: s.tick, gifts: s.gifts };
   }
 
-  return { HZ, EDGE, HIT, MAX_MULT, MAX_BET, FINISH, speed, multAt, create, replay };
+  return { HZ, EDGE, HIT, MAX_MULT, MAX_BET, FINISH, GIFT, speed, multAt, total, create, replay };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = Luge;
