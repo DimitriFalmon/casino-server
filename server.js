@@ -304,6 +304,8 @@ function endRace() {
    non attribuées (moins de 3 tickets) sont reportées au tirage suivant.
    L'état est aussi écrit dans loto.json pour survivre à un redémarrage.
    =================================================================== */
+const TRANSFER_FEE = 0.05;      // 5 % de frais sur les transferts entre joueurs
+const DUEL_RAKE = 0.05;         // 5 % du pot des duels pour le casino
 const LOTO_PRICE = 100;
 const LOTO_MAX_TICKETS = 20;      // par joueur et par tirage
 const LOTO_SEED = 1000;           // offert par le casino à chaque tirage
@@ -921,10 +923,11 @@ io.on('connection', socket => {
     const ids = socketIdsOf(target), t = ids.length && accounts.get(users[ids[0]].key);
     if (!t || !ensureState(t)) return ack({ ok: false, msg: `${target} n’est pas connecté.` });
     try { Eco.debit(a.state, amount); } catch (e) { return failMsg(ack, e); }
-    Eco.credit(t.state, amount);
+    const fee = round2(amount * TRANSFER_FEE), got = round2(amount - fee); // frais du casino : limite les doubles comptes
+    Eco.credit(t.state, got);
     changed(a, []); changed(t, []);
-    io.to('u:' + t._id).emit('receive_money', { amount, from: a.username, st: Eco.snapshot(t.state) });
-    ack({ ok: true, amount, to: t.username, st: Eco.snapshot(a.state) });
+    io.to('u:' + t._id).emit('receive_money', { amount: got, from: a.username, st: Eco.snapshot(t.state) });
+    ack({ ok: true, amount: got, sent: amount, fee, to: t.username, st: Eco.snapshot(a.state) });
   });
 
   /* ----- Handicaps : un joueur en ralentit un autre ----- */
@@ -1192,17 +1195,17 @@ io.on('connection', socket => {
     duels.delete(d.id); // retiré tout de suite : personne d'autre ne peut l'accepter
     Eco.debit(a.state, d.amount);
     const creatorWins = crypto.randomInt(0, 2) === 0;
-    const r = { id: d.id, status: 'done', a: d.from, b: a.username, winner: creatorWins ? d.from : a.username, loser: creatorWins ? a.username : d.from, amount: d.amount, at: Date.now() };
+    const r = { id: d.id, status: 'done', a: d.from, b: a.username, winner: creatorWins ? d.from : a.username, loser: creatorWins ? a.username : d.from, amount: d.amount, pot: round2(d.amount * 2 * (1 - DUEL_RAKE)), at: Date.now() };
     duelResults.set(d.id, r); keepResults();
     for (const [acc, won] of [[c, creatorWins], [a, !creatorWins]]) {
       const ev = [];
       if (won) acc.state.c.duelWins++;
-      Eco.settle(acc.state, ev, 'Duel', d.amount, won ? round2(d.amount * 2) : 0, won ? 2 : 0, { raw: true }); // ni boost ni handicap
+      Eco.settle(acc.state, ev, 'Duel', d.amount, won ? round2(d.amount * 2 * (1 - DUEL_RAKE)) : 0, won ? 2 * (1 - DUEL_RAKE) : 0, { raw: true }); // ni boost ni handicap ; 5 % pour le casino
       changed(acc, ev);
     }
     ack({ ok: true, ...r, st: Eco.snapshot(a.state) });
     io.to('u:' + d.fromKey).emit('duel_result', { ...r, st: Eco.snapshot(c.state) });
-    io.emit('chat_message', { system: true, text: `Duel : ${r.winner} bat ${r.loser} et remporte ${money2(r.amount * 2)}.` });
+    io.emit('chat_message', { system: true, text: `Duel : ${r.winner} bat ${r.loser} et remporte ${money2(r.amount * 2 * (1 - DUEL_RAKE))}.` });
     broadcastDuels();
   });
 
