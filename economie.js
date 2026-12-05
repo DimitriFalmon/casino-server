@@ -64,7 +64,7 @@ function newState(startBalance) {
     clicker: { up: {}, bought: 0, boosts: 0, clickEarned: 0, autoEarned: 0 },
     c, seen: {}, loto: {}, plinkoBig: [], fast: false,
     boost: null, malus: {}, goals: {}, daily: { day: '', ids: [], prog: {}, claimed: {} }, theme: 'tapis', lastSeen: Date.now(),
-    arcade: null, advent: null, bank: [], hiloCard: { r: rint(13) + 1, s: SUITS[rint(4)] }
+    arcade: null, advent: null, bank: [], caisse: { bonusAt: 0, rescueDay: '', rescueN: 0, rescueAt: 0 }, cb: { day: '', net: 0, prevDay: '', prevNet: 0, claimed: '' }, hiloCard: { r: rint(13) + 1, s: SUITS[rint(4)] }
   };
 }
 /* Remet en forme une progression enregistrée (les anciennes venaient du navigateur) */
@@ -116,6 +116,9 @@ function normalize(raw, startBalance) {
   }
   s.bank = (Array.isArray(raw.bank) ? raw.bank : []).filter(b => b && typeof b.id === 'string' && num(b.amount) > 0 && num(b.at) > 0)
     .slice(0, BANK.slots).map(b => ({ id: b.id.slice(0, 16), amount: r2(num(b.amount)), at: num(b.at), rate: Math.min(0.06, num(b.rate) || BANK.rate) }));
+  const ca = obj(raw.caisse), cb = obj(raw.cb);
+  s.caisse = { bonusAt: num(ca.bonusAt), rescueDay: typeof ca.rescueDay === 'string' ? ca.rescueDay : '', rescueN: Math.floor(num(ca.rescueN)), rescueAt: num(ca.rescueAt) };
+  s.cb = { day: typeof cb.day === 'string' ? cb.day : '', net: r2(num(cb.net)), prevDay: typeof cb.prevDay === 'string' ? cb.prevDay : '', prevNet: r2(num(cb.prevNet)), claimed: typeof cb.claimed === 'string' ? cb.claimed : '' };
   const av = obj(raw.advent);
   s.advent = typeof av.day === 'string' ? { day: av.day, prog: num(av.prog), done: {}, streak: Math.floor(num(av.streak)), last: typeof av.last === 'string' ? av.last : '' } : null;
   if (s.advent) Object.keys(obj(av.done)).forEach(k => { if (/^\d{4}-\d{2}-\d{2}$/.test(k)) s.advent.done[k] = true; });
@@ -254,6 +257,7 @@ function settle(st, ev, game, bet, payout, mult, opts = {}) {
   }
   credit(st, payout);
   const net = r2(payout - bet);
+  if (!opts.raw) cbTrack(st, net); // les duels (entre joueurs) ne comptent pas
   st.gamesPlayed++;
   if (net > 0) {
     st.totalWon = r2(st.totalWon + net); st.gamesWon++;
@@ -428,7 +432,7 @@ function minesPick(st, priv, d, ev) {
    ===================================================================== */
 const hiloDraw = () => ({ r: rint(13) + 1, s: SUITS[rint(4)] });
 const pHigh = r => (13 - r) / 13, pLow = r => (r - 1) / 13;
-const hiloStep = p => (p > 0 ? Math.floor((0.99 / p) * 10000) / 10000 : 0);
+const hiloStep = p => (p > 0 ? Math.floor((0.98 / p) * 10000) / 10000 : 0); // 2 % d'avantage maison par prédiction
 function hiloStart(st, priv, d, ev) {
   if (priv.hilo) fail('Une partie de Hilo est déjà en cours.');
   const bet = readBet(st, d.amount);
@@ -907,12 +911,20 @@ const BANK = { rate: 0.035, lockMs: 24 * 3600 * 1000, maxDays: 7, min: 100, slot
 const bankDays = (b, now = Date.now()) => Math.min(BANK.maxDays, Math.floor((now - b.at) / BANK.lockMs));
 const bankValue = (b, now) => r2(b.amount * Math.pow(1 + b.rate, bankDays(b, now)));
 const bankTotal = st => r2((st.bank || []).reduce((t, b) => t + b.amount, 0));
+/* Le taux plein ne s'applique qu'aux premiers 250 000 $ d'un dépôt : au-delà, il baisse par tranches.
+   Ainsi la banque aide à remonter, sans faire grossir indéfiniment les plus grosses fortunes. */
+const BANK_TIERS = [[250000, 1], [25000000, 0.3], [Infinity, 0.07]];
+function bankRateFor(amount, base) {
+  let left = amount, prev = 0, acc = 0;
+  for (const [cap, k] of BANK_TIERS) { const part = Math.min(left, cap - prev); if (part <= 0) break; acc += part * base * k; left -= part; prev = cap; }
+  return amount > 0 ? Math.floor(acc / amount * 1e6) / 1e6 : base;
+}
 function bankDeposit(st, priv, d) {
   st.bank = st.bank || [];
   if (st.bank.length >= BANK.slots) fail(`${BANK.slots} dépôts au maximum : récupérez-en un d’abord.`);
   const amount = readBet(st, d.amount, BANK.min);
   debit(st, amount);
-  const rate = Math.round((BANK.rate + Math.min(0.015, num(priv.bankBonus))) * 10000) / 10000;
+  const rate = bankRateFor(amount, BANK.rate + Math.min(0.015, num(priv.bankBonus)));
   const b = { id: crypto.randomBytes(5).toString('hex'), amount, at: Date.now(), rate };
   st.bank.push(b);
   return { deposit: b };
@@ -926,6 +938,48 @@ function bankWithdraw(st, priv, d, ev, now = Date.now()) {
   st.bank = st.bank.filter(x => x !== b);
   credit(st, got);
   return { got, interest: r2(got - b.amount), days: bankDays(b, now) };
+}
+
+/* =====================================================================
+   CAISSE DU CASINO : les rentrées d'argent régulières, limitées dans le temps
+   - bonus toutes les 4 heures, qui grandit avec le niveau ;
+   - remboursement de 5 % des pertes nettes de la veille aux jeux ;
+   - renflouement quand on n'a plus rien, pour pouvoir rejouer.
+   ===================================================================== */
+const CAISSE = { bonusMs: 4 * 3600 * 1000, cbRate: 0.05, cbMax: 25000, rescue: 150, rescueBelow: 25, rescueMs: 30 * 60 * 1000, rescuePerDay: 6 };
+function caisseInit(st) { // anciens comptes : champs créés au premier usage
+  if (!st.caisse) st.caisse = { bonusAt: 0, rescueDay: '', rescueN: 0, rescueAt: 0 };
+  if (!st.cb) st.cb = { day: '', net: 0, prevDay: '', prevNet: 0, claimed: '' };
+}
+const caisseBonus = st => Math.min(5000, 100 + 40 * levelOf(st.xp || 0));
+function cbRoll(st) { caisseInit(st); const day = parisDay(); if (st.cb.day !== day) { if (st.cb.day) { st.cb.prevDay = st.cb.day; st.cb.prevNet = st.cb.net; } st.cb.day = day; st.cb.net = 0; } }
+function cbTrack(st, net) { cbRoll(st); st.cb.net = r2(st.cb.net + net); }
+const cbAmount = st => (st.cb && st.cb.prevNet < 0 && st.cb.claimed !== st.cb.prevDay ? Math.min(CAISSE.cbMax, r2(-st.cb.prevNet * CAISSE.cbRate)) : 0);
+function bonusClaim(st, priv, d, ev, now = Date.now()) {
+  caisseInit(st);
+  const left = (st.caisse.bonusAt || 0) + CAISSE.bonusMs - now;
+  if (left > 0) fail(`Prochain bonus dans ${Math.floor(left / 3600000)} h ${String(Math.floor(left % 3600000 / 60000)).padStart(2, '0')}.`);
+  const got = caisseBonus(st);
+  st.caisse.bonusAt = now; credit(st, got); xpAdd(st, 20);
+  return { got, next: now + CAISSE.bonusMs };
+}
+function cashbackClaim(st) {
+  cbRoll(st);
+  const got = cbAmount(st);
+  if (!got) fail('Aucun remboursement à récupérer aujourd’hui.');
+  st.cb.claimed = st.cb.prevDay; credit(st, got);
+  return { got, day: st.cb.prevDay };
+}
+function rescueClaim(st, priv, d, ev, now = Date.now()) {
+  caisseInit(st);
+  const day = parisDay();
+  if (st.caisse.rescueDay !== day) { st.caisse.rescueDay = day; st.caisse.rescueN = 0; }
+  if (st.balance + bankTotal(st) >= CAISSE.rescueBelow || priv.mines || priv.hilo || priv.bj || priv.luge || priv.scratch) fail(`Le renflouement est réservé aux joueurs qui ont moins de ${CAISSE.rescueBelow} $ (coffre de la banque compris).`);
+  if (st.caisse.rescueN >= CAISSE.rescuePerDay) fail('Plus de renflouement aujourd’hui : revenez demain, ou passez par le clicker et les mini-jeux.');
+  const left = (st.caisse.rescueAt || 0) + CAISSE.rescueMs - now;
+  if (left > 0) fail(`Prochain renflouement dans ${Math.ceil(left / 60000)} min.`);
+  st.caisse.rescueAt = now; st.caisse.rescueN++; credit(st, CAISSE.rescue);
+  return { got: CAISSE.rescue, left: CAISSE.rescuePerDay - st.caisse.rescueN };
 }
 
 /* Table des actions que le site peut demander : nom -> fonction(st, priv, data, ev) */
@@ -945,11 +999,12 @@ const ACTIONS = {
   descente_start: lugeStart, descente_end: lugeEnd,
   advent_claim: adventClaim,
   bank_deposit: bankDeposit, bank_withdraw: bankWithdraw,
+  bonus_claim: bonusClaim, cashback_claim: cashbackClaim, rescue_claim: rescueClaim,
   sync: () => ({}) // renvoie simplement la progression à jour
 };
 
 module.exports = {
   Fail, fail, r2, ACTIONS, setSeasonSource, newState, normalize, snapshot, touch, ensureDay, arcadeRec,
   settle, credit, debit, readBet, bump, xpAdd, XP_TICKET, counts, accrue, offline, resolveActive,
-  receiveSabotage, applyCosmetics, boostActive, malusOn, levelOf, parisDay, bankTotal, BANK
+  receiveSabotage, applyCosmetics, boostActive, malusOn, levelOf, parisDay, bankTotal, BANK, CAISSE
 };
