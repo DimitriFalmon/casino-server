@@ -7,7 +7,7 @@
    partout.
    =================================================================== */
 const Neige = (() => {
-  const DUR = 45000;      // durée d'une partie (ms)
+  const DUR = 28000;      // durée d'une partie (ms)
   const HOLES = 7;        // abris d'où surgissent les cibles
   const LIVES = 3;        // bonshommes de neige touchés avant de tout perdre
   const COOL = 220;       // délai minimal entre deux boules (ms)
@@ -23,8 +23,8 @@ const Neige = (() => {
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
   }
-  // multiplicateur selon le score : il faut 34 points pour rentrer dans sa mise
-  const multAt = score => Math.min(MAX_MULT, Math.floor(Math.max(0, score - 14) * 5) / 100);
+  // multiplicateur selon le score : il faut 23 points pour rentrer dans sa mise
+  const multAt = score => Math.min(MAX_MULT, Math.floor(Math.max(0, score - 8) * 7) / 100);
 
   function schedule(seed) {
     const r = rng(seed), ev = [], busyUntil = Array(HOLES).fill(0);
