@@ -44,7 +44,7 @@ const HOUSE = 0.97;
 const MAX_LEVEL = 50;
 const xpForLevel = L => { if (L <= 1) return 0; const n = L - 1; return 5 * (150 * n + 20 * n * (n - 1) + (n - 1) * n * (2 * n - 1) / 2); }; // ×5 : niveaux plus longs à monter
 const levelOf = xp => { let L = 1; while (L < MAX_LEVEL && xp >= xpForLevel(L + 1)) L++; return L; };
-const XP_WEIGHT = { 'Plinko': 0.3, 'Pile ou face': 0.5, 'Machine à sous': 0.6, 'Roue de la fortune': 0.7, 'Grattage': 0.8, 'Mines': 1, 'Hilo': 1, 'Duel': 1, 'Blackjack': 1.2, 'Aviateur': 1.5, 'Course': 1.5, 'Descente': 1.2, 'Hotte': 1, 'Lac gelé': 1, 'Boules de neige': 1.2 };
+const XP_WEIGHT = { 'Plinko': 0.3, 'Pile ou face': 0.5, 'Machine à sous': 0.6, 'Roue de la fortune': 0.7, 'Grattage': 0.8, 'Mines': 1, 'Hilo': 1, 'Duel': 1, 'Blackjack': 1.2, 'Aviateur': 1.5, 'Course': 1.5, 'Descente': 1.2, 'Cheminée': 1, 'Lac gelé': 1, 'Boules de neige': 1.2 };
 const XP_DAILY_CAP = 4000, XP_OVER_CAP = 0.25, XP_DAILY_MAX = 6000, XP_GOAL = 250, XP_DAILY_GOAL = 400, XP_TICKET = 10;
 const PASS_THEMES = ['or_massif', 'banquise', 'magma', 'feerie'];
 const ARCADE_RUNS = 5;
@@ -556,7 +556,7 @@ function resolveActive(st, priv, ev) {
   if (priv.bj) { bjDealerPlays(priv); const r = bjFinish(st, priv, ev); notes.push(`Main de blackjack terminée automatiquement : ${r.got} $ rendus.`); }
   if (priv.scratch) { const r = scratchDone(st, priv, {}, ev); if (r.got) notes.push(`Carte à gratter terminée : ${r.got} $.`); }
   if (priv.luge) { lugeForfeit(st, priv, ev); notes.push('Descente interrompue (page fermée) : mise perdue.'); }
-  if (priv.hotte) { const g = priv.hotte; if (g.k > 0) { const r = hotteCash(st, priv, {}, ev); notes.push(`Hotte encaissée automatiquement à ${r.m}× : ${r.got} $.`); } else { priv.hotte = null; credit(st, g.bet); notes.push('Hotte non ouverte : mise remboursée.'); } }
+  if (priv.hotte) { const g = priv.hotte; if (g.k > 0) { const r = hotteCash(st, priv, {}, ev); notes.push(`Descente de cheminée encaissée automatiquement à ${r.m}× : ${r.got} $.`); } else { priv.hotte = null; credit(st, g.bet); notes.push('Descente de cheminée non commencée : mise remboursée.'); } }
   if (priv.lac) { const g = priv.lac; if (g.k > 0) { const r = lacCash(st, priv, {}, ev); notes.push(`Traversée du lac encaissée automatiquement à ${r.m}× : ${r.got} $.`); } else { priv.lac = null; credit(st, g.bet); notes.push('Traversée non commencée : mise remboursée.'); } }
   if (priv.neige) { neigeForfeit(st, priv, ev); notes.push('Bataille de boules de neige interrompue (page fermée) : mise perdue.'); }
   priv.tir = null;
@@ -949,34 +949,34 @@ function bankWithdraw(st, priv, d, ev, now = Date.now()) {
    ===================================================================== */
 const seasonGame = id => { if (!seasonCfg() || !(seasonCfg().seasonGames || []).includes(id)) fail('Ce jeu n’est pas disponible cette saison.'); };
 
-/* ----- La Hotte du Père Noël : 15 paquets, dont quelques morceaux de charbon ----- */
-const HOTTE_N = 15, HOTTE_COAL = [1, 3, 6];
+/* ----- La Cheminée : le Père Noël descend une maison de 10 étages ; certaines cheminées sont allumées ----- */
+const HOTTE_N = 10, HOTTE_COAL = [1, 3, 5];
 function hotteMult(coal, k) { let m = HOUSE; for (let i = 0; i < k; i++) m *= (HOTTE_N - i) / (HOTTE_N - coal - i); return floor2(m); }
 function hotteStart(st, priv, d, ev) {
   seasonGame('hotte');
-  if (priv.hotte) fail('Une hotte est déjà ouverte.');
-  const coal = HOTTE_COAL.includes(Number(d.coal)) ? Number(d.coal) : fail('Hotte inconnue.');
+  if (priv.hotte) fail('Une descente de cheminée est déjà en cours.');
+  const coal = HOTTE_COAL.includes(Number(d.coal)) ? Number(d.coal) : fail('Maison inconnue.');
   const bet = readBet(st, d.amount);
-  debit(st, bet); ev.push({ type: 'bet', game: 'Hotte', amount: bet });
-  // le contenu est tiré dès l'ouverture : chaque paquet a sa place, cadeau ou charbon
-  const bag = shuffle([...Array(coal).fill('charbon'), ...Array(HOTTE_N - coal).fill('cadeau')]).map(t => ({ t, v: t === 'cadeau' ? rint(6) : 0 }));
+  debit(st, bet); ev.push({ type: 'bet', game: 'Cheminée', amount: bet });
+  // tout est tiré au départ : pour chaque étage, la cheminée est éteinte ou allumée
+  const bag = shuffle([...Array(coal).fill('feu'), ...Array(HOTTE_N - coal).fill('etage')]).map(t => ({ t, v: t === 'etage' ? rint(6) : 0 }));
   priv.hotte = { bet, coal, bag, k: 0 };
   return { bet, coal, n: HOTTE_N };
 }
 function hotteCash(st, priv, d, ev) {
-  const g = priv.hotte || fail('Aucune hotte ouverte.');
-  if (g.k === 0) fail('Sortez au moins un cadeau avant d’encaisser.');
+  const g = priv.hotte || fail('Aucune descente en cours.');
+  if (g.k === 0) fail('Descendez au moins un étage avant d’encaisser.');
   const m = hotteMult(g.coal, g.k);
   priv.hotte = null;
-  const got = settle(st, ev, 'Hotte', g.bet, r2(g.bet * m), m);
+  const got = settle(st, ev, 'Cheminée', g.bet, r2(g.bet * m), m);
   return { cashed: true, m, got, bet: g.bet, bag: g.bag.map(x => x.t), k: g.k };
 }
 function hottePull(st, priv, d, ev) {
-  const g = priv.hotte || fail('Aucune hotte ouverte.');
+  const g = priv.hotte || fail('Aucune descente en cours.');
   const item = g.bag[g.k];
-  if (item.t === 'charbon') {
+  if (item.t === 'feu') {
     priv.hotte = null;
-    settle(st, ev, 'Hotte', g.bet, 0, 0);
+    settle(st, ev, 'Cheminée', g.bet, 0, 0);
     return { coal: true, bet: g.bet, bag: g.bag.map(x => x.t), k: g.k };
   }
   g.k++;
