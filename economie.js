@@ -65,7 +65,7 @@ function newState(startBalance) {
     clicker: { up: {}, bought: 0, boosts: 0, clickEarned: 0, autoEarned: 0 },
     c, seen: {}, loto: {}, plinkoBig: [], fast: false,
     boost: null, malus: {}, goals: {}, daily: { day: '', ids: [], prog: {}, claimed: {} }, theme: 'tapis', lastSeen: Date.now(),
-    arcade: null, advent: null, bank: [], caisse: { bonusAt: 0, rescueDay: '', rescueN: 0, rescueAt: 0 }, cb: { day: '', net: 0, prevDay: '', prevNet: 0, claimed: '' }, hiloCard: { r: rint(13) + 1, s: SUITS[rint(4)] }
+    arcade: null, advent: null, bank: [], caisse: { bonusAt: 0, rescueDay: '', rescueN: 0, rescueAt: 0 }, cb: { day: '', net: 0, prevDay: '', prevNet: 0, claimed: '' }, hiloCard: { r: rint(13) + 1, s: SUITS[rint(4)] }, ui: uiDefault()
   };
 }
 /* Remet en forme une progression enregistrée (les anciennes venaient du navigateur) */
@@ -125,6 +125,7 @@ function normalize(raw, startBalance) {
   if (s.advent) Object.keys(obj(av.done)).forEach(k => { if (/^\d{4}-\d{2}-\d{2}$/.test(k)) s.advent.done[k] = true; });
   const hc = obj(raw.hiloCard);
   s.hiloCard = hc.r >= 1 && hc.r <= 13 && SUITS.includes(hc.s) ? { r: Math.floor(hc.r), s: hc.s } : d.hiloCard;
+  s.ui = uiClean(s, raw.ui);
   return s;
 }
 /* Ce que le site reçoit : toute la progression (aucun secret n'y est rangé) */
@@ -739,6 +740,60 @@ function applyCosmetics(st, data, heritage) {
   if (typeof d.fast === 'boolean') st.fast = d.fast;
   if (d.achievements && typeof d.achievements === 'object') Object.keys(d.achievements).slice(0, 40).forEach(k => { if (/^[a-z0-9_]{1,30}$/.test(k)) st.achievements[k] = true; }); // simples badges, sans récompense
 }
+/* =====================================================================
+   PERSONNALISATION DE L'INTERFACE (onglets, fonds, stickers) : achats définitifs
+   ===================================================================== */
+const UI_HUBS = ['accueil', 'jeux', 'gagner', 'banque', 'progression', 'boutique', 'casier', 'communaute', 'factions', 'admin'];
+const UI_LOCKED = ['accueil', 'boutique', 'casier']; // toujours visibles
+const UI_FEATURES = { tabs_order: 250000, tabs_hide: 100000, tabs_pin: 150000 };
+const UI_BGS = {
+  nuit: 50000, bordeaux: 50000, foret: 50000, ardoise: 50000,
+  aube: 100000, lagon: 150000, crepuscule: 150000, or_noir: 200000,
+  etoiles: 500000, sous_bois: 750000, aurore: 1000000, pieces: 1500000, casino: 2000000
+};
+const UI_PACKS = { noel: 20000, casino: 30000, hiver: 30000, animaux: 40000, luxe: 75000 };
+const UI_PACK_SIZE = 6, UI_FREE_SLOTS = 3, UI_MAX_SLOTS = 20;
+const uiSlotPrice = extra => Math.round(10000 * Math.pow(1.5, extra) / 1000) * 1000; // 10k, 15k, 23k, 34k…
+const uiDefault = () => ({ order: [], hidden: [], pins: [], bg: '', stickers: [], slots: 0 });
+const finite = (v, a, b) => { const n = Number(v); return Number.isFinite(n) ? Math.min(b, Math.max(a, n)) : a; };
+function uiClean(st, raw) {
+  const r = obj(raw), inv = st.inventory || {}, u = uiDefault();
+  u.slots = Math.min(UI_MAX_SLOTS - UI_FREE_SLOTS, Math.max(0, Math.floor(num(r.slots))));
+  const ids = a => (Array.isArray(a) ? a : []).filter(x => typeof x === 'string');
+  if (inv.ui_tabs_order) u.order = [...new Set(ids(r.order).filter(x => UI_HUBS.includes(x)))];
+  if (inv.ui_tabs_hide) u.hidden = [...new Set(ids(r.hidden).filter(x => UI_HUBS.includes(x) && !UI_LOCKED.includes(x)))];
+  if (inv.ui_tabs_pin) u.pins = [...new Set(ids(r.pins).filter(x => /^[a-z][a-z-]{1,19}$/.test(x)))].slice(0, 3);
+  if (typeof r.bg === 'string' && UI_BGS[r.bg] && inv['ui_bg_' + r.bg]) u.bg = r.bg;
+  u.stickers = (Array.isArray(r.stickers) ? r.stickers : []).filter(x => x && typeof x.p === 'string' && /^[a-z]+_\d$/.test(x.p) && inv['ui_pack_' + x.p.split('_')[0]] && Number(x.p.split('_')[1]) < UI_PACK_SIZE)
+    .slice(0, UI_FREE_SLOTS + u.slots)
+    .map(x => ({ p: x.p, x: Math.round(finite(x.x, 0, 1) * 1000) / 1000, y: Math.round(finite(x.y, 0, 1) * 1000) / 1000, r: Math.round(finite(x.r, -180, 180)), s: Math.round(finite(x.s, 0.5, 2.5) * 100) / 100 }));
+  return u;
+}
+function uiInit(st) { if (!st.ui || typeof st.ui !== 'object') st.ui = uiDefault(); }
+function uiBuy(st, priv, d) {
+  uiInit(st);
+  const id = String(d.id || '');
+  if (id === 'slot') {
+    if (UI_FREE_SLOTS + st.ui.slots >= UI_MAX_SLOTS) fail('Vous avez déjà tous les emplacements.');
+    debit(st, uiSlotPrice(st.ui.slots)); st.ui.slots++;
+    return { id, slots: UI_FREE_SLOTS + st.ui.slots };
+  }
+  let price = null, key = null;
+  if (UI_FEATURES[id] != null) { price = UI_FEATURES[id]; key = 'ui_' + id; }
+  else if (/^bg_/.test(id) && UI_BGS[id.slice(3)] != null) { price = UI_BGS[id.slice(3)]; key = 'ui_' + id; }
+  else if (/^pack_/.test(id) && UI_PACKS[id.slice(5)] != null) { price = UI_PACKS[id.slice(5)]; key = 'ui_' + id; }
+  else fail('Article inconnu.');
+  if (st.inventory[key]) fail('Vous possédez déjà cet article.');
+  debit(st, price);
+  st.inventory[key] = true;
+  if (/^bg_/.test(id)) st.ui.bg = id.slice(3); // le fond acheté est appliqué tout de suite
+  return { id };
+}
+function uiSave(st, priv, d) {
+  uiInit(st);
+  st.ui = uiClean(st, { ...obj(d.ui), slots: st.ui.slots });
+  return { ui: st.ui };
+}
 function receiveSabotage(st, type, from, now = Date.now()) {
   if (type === 'halve') {
     const cur = st.malus.halve ? st.malus.halve.games : 0;
@@ -1100,7 +1155,7 @@ const ACTIONS = {
   clicks, upgrade_buy: upgradeBuy, boost_buy: boostBuy, boost_use: boostUse,
   goal_claim: goalClaim, daily_claim: dailyClaim, goals_claim_all: goalsClaimAll,
   pass_claim: passClaim, pass_claim_all: passClaimAll,
-  shop_title: shopBuyTitle, shop_theme: shopBuyTheme,
+  shop_title: shopBuyTitle, shop_theme: shopBuyTheme, ui_buy: uiBuy, ui_save: uiSave,
   tir_start: tirStart, tir_end: tirEnd,
   coffre_start: coffreStart, coffre_guess: coffreGuess, coffre_giveup: coffreGiveUp,
   taquin_start: taquinStart, taquin_move: taquinMove, taquin_giveup: taquinGiveUp,
