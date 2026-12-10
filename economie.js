@@ -745,7 +745,8 @@ function applyCosmetics(st, data, heritage) {
    ===================================================================== */
 const UI_HUBS = ['accueil', 'jeux', 'gagner', 'banque', 'progression', 'boutique', 'casier', 'communaute', 'factions', 'admin'];
 const UI_LOCKED = ['accueil', 'boutique', 'casier']; // toujours visibles
-const UI_FEATURES = { tabs_order: 250000, tabs_hide: 100000, tabs_pin: 150000 };
+const UI_FEATURES = { tabs_order: 250000, tabs_hide: 100000, tabs_pin: 150000, layout_home: 200000, layout_board: 100000, layout_top: 150000, layout_games: 150000 };
+const UI_TOP = ['jump', 'fast', 'wallet', 'lvl', 'me'], UI_WIDTHS = [2, 3, 4, 6];
 const UI_BGS = {
   nuit: 50000, bordeaux: 50000, foret: 50000, ardoise: 50000,
   aube: 100000, lagon: 150000, crepuscule: 150000, or_noir: 200000,
@@ -754,7 +755,7 @@ const UI_BGS = {
 const UI_PACKS = { noel: 20000, casino: 30000, hiver: 30000, animaux: 40000, luxe: 75000 };
 const UI_PACK_SIZE = 6, UI_FREE_SLOTS = 3, UI_MAX_SLOTS = 20;
 const uiSlotPrice = extra => Math.round(10000 * Math.pow(1.5, extra) / 1000) * 1000; // 10k, 15k, 23k, 34k…
-const uiDefault = () => ({ order: [], hidden: [], pins: [], bg: '', stickers: [], slots: 0 });
+const uiDefault = () => ({ order: [], hidden: [], pins: [], bg: '', stickers: [], slots: 0, layout: {} });
 const finite = (v, a, b) => { const n = Number(v); return Number.isFinite(n) ? Math.min(b, Math.max(a, n)) : a; };
 function uiClean(st, raw) {
   const r = obj(raw), inv = st.inventory || {}, u = uiDefault();
@@ -767,6 +768,18 @@ function uiClean(st, raw) {
   u.stickers = (Array.isArray(r.stickers) ? r.stickers : []).filter(x => x && typeof x.p === 'string' && /^[a-z]+_\d$/.test(x.p) && inv['ui_pack_' + x.p.split('_')[0]] && Number(x.p.split('_')[1]) < UI_PACK_SIZE)
     .slice(0, UI_FREE_SLOTS + u.slots)
     .map(x => ({ p: x.p, x: Math.round(finite(x.x, 0, 1) * 1000) / 1000, y: Math.round(finite(x.y, 0, 1) * 1000) / 1000, r: Math.round(finite(x.r, -180, 180)), s: Math.round(finite(x.s, 0.5, 2.5) * 100) / 100 }));
+  // disposition libre (grille aimantée) : chaque partie n'est gardée que si elle est achetée
+  const lay = obj(r.layout), L = {};
+  if (inv.ui_layout_home) {
+    const seen = new Set();
+    L.home = (Array.isArray(lay.home) ? lay.home : []).filter(b => b && typeof b.id === 'string' && /^[a-z0-9-]{2,24}$/.test(b.id) && !seen.has(b.id) && seen.add(b.id)).slice(0, 16)
+      .map(b => ({ id: b.id, w: UI_WIDTHS.includes(Number(b.w)) ? Number(b.w) : 6 }));
+    L.hide = [...new Set(ids(lay.hide).filter(x => /^[a-z0-9-]{2,24}$/.test(x)))].slice(0, 16);
+  }
+  if (inv.ui_layout_board && ['left', 'right', 'home'].includes(lay.board)) L.board = lay.board;
+  if (inv.ui_layout_top) L.top = [...new Set(ids(lay.top).filter(x => UI_TOP.includes(x)))];
+  if (inv.ui_layout_games && ['left', 'right', 'below'].includes(lay.game)) L.game = lay.game;
+  u.layout = L;
   return u;
 }
 function uiInit(st) { if (!st.ui || typeof st.ui !== 'object') st.ui = uiDefault(); }
